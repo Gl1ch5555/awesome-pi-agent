@@ -3,11 +3,12 @@
 > **A fast, minimalist, cross-platform AI coding agent built on [Pi](https://github.com/earendil-works/pi) by [Gl1ch5555](https://github.com/Gl1ch5555)** — strict graphite TUI with zero clutter, Experimental Code Mode (`codemode`) + Zero-Token Code Map (`/map` & `outline()`), Recent-6 model quick-switch (`Alt+L` / `Alt+1..6`), parallel Web UI, encrypted Cloud Sync, hold-Space Groq Whisper voice input, `Ctrl+V` images, Hermes-style background memory, Scoped Proxy, and prebuilt binaries for Linux, macOS, Windows, and Termux.
 
 [![Release](https://img.shields.io/github/v/release/Gl1ch5555/awesome-pi-agent?label=release&color=444954)](https://github.com/Gl1ch5555/awesome-pi-agent/releases/tag/latest)
+[![Website](https://img.shields.io/badge/website-grzxk.ru%2Fpi--awesome-6ee7b7)](https://grzxk.ru/pi-awesome/)
 [![Platforms](https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Termux-84b596)](#quick-install)
 [![Theme](https://img.shields.io/badge/theme-graphite-23262b)](#core-features)
 [![Author](https://img.shields.io/badge/author-Gl1ch5555-3b82f6)](https://github.com/Gl1ch5555)
 
-[English](#experimental--unique-features) · [Русская версия](#русская-версия)
+**[Website](https://grzxk.ru/pi-awesome/)** · [English](#experimental--unique-features) · [Русская версия](#русская-версия)
 
 <p align="center">
   <img src="docs/screenshots/hero-workspace.png" alt="awesome-pi-agent workspace in graphite theme" width="100%" />
@@ -35,7 +36,7 @@
 - **No search needed:** Press `Alt+1..6` inside `/model`, run `/model 1`..`/model 6`, or press **`Alt+L`** (or `/swap`) anywhere in the editor to instantly toggle between your current and previous model (e.g., jumping between a heavy reasoning model and a fast coding model in one keystroke).
 
 ### 4. Question Test Mode (`ask_questions`)
-- Enabled by default (toggleable in `/settings`). Allows the agent to ask **1–40 compact test-style multiple-choice questions** at once in both TUI (`QuizDialogComponent`) and Web UI.
+- Enabled by default (toggleable in `/settings`). Allows the agent to ask **1–40 compact test-style multiple-choice questions** at once in both TUI (`QuizDialogComponent`) and Web UI, automatically choosing single-select or multi-select (`a` in TUI toggles all options).
 - Answers are returned in a compact format without echoing all options back into LLM context.
 
 ### 5. Parallel Local Web UI (`--web` / `/web`)
@@ -89,9 +90,9 @@
 
 ## Quick Install
 
-Installers download **prebuilt compiled binaries** directly from [GitHub Releases (`latest`)](https://github.com/Gl1ch5555/awesome-pi-agent/releases/tag/latest) (Linux x64/arm64, macOS arm64/x64, Windows x64/arm64) using 4-stream parallel HTTP Range downloads. No Node.js required for end users.
+Installers download **prebuilt compiled binaries** (or `pi-termux-node.tar.gz` on native Android Termux — no `proot` required) directly from [GitHub Releases (`latest`)](https://github.com/Gl1ch5555/awesome-pi-agent/releases/tag/latest) using 4-stream parallel HTTP Range downloads.
 
-### Linux / macOS / Termux
+### Linux / macOS / Native Termux (no proot)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Gl1ch5555/awesome-pi-agent/main/install.sh | bash
@@ -177,7 +178,7 @@ npm --prefix packages/coding-agent exec -- vitest run test/awesome-features.test
 
 # Русская версия
 
-> **Минималистичный, быстрый и кроссплатформенный AI coding-agent на базе [Pi](https://github.com/earendil-works/pi) от [Gl1ch5555](https://github.com/Gl1ch5555)** — строгий графитовый TUI без лишнего шума, Experimental Code Mode (`codemode`) + карта кода без траты токенов (`/map` и `outline()`), быстрое переключение последних 6 моделей (`Alt+L` / `Alt+1..6`), параллельный Web UI, зашифрованный Cloud Sync, голосовой ввод по удержанию `Space` (Groq Whisper), вставка картинок по `Ctrl+V`, память в стиле Hermes Agent, Scoped Proxy и готовые бинарники для Linux, macOS, Windows и Termux.
+> **Минималистичный, быстрый и кроссплатформенный AI coding-agent на базе [Pi](https://github.com/earendil-works/pi) от [Gl1ch5555](https://github.com/Gl1ch5555)** — [Сайт проекта](https://grzxk.ru/pi-awesome/) · строгий графитовый TUI без лишнего шума, Experimental Code Mode (`codemode`) + карта кода без траты токенов (`/map` и `outline()`), быстрое переключение последних 6 моделей (`Alt+L` / `Alt+1..6`), параллельный Web UI, зашифрованный Cloud Sync, голосовой ввод по удержанию `Space` (Groq Whisper), вставка картинок по `Ctrl+V` и `/screenshot`, нативный Termux без `proot`, память в стиле Hermes, Scoped Proxy и готовые сборки для Linux, macOS, Windows и Android.
 
 ---
 
@@ -235,9 +236,9 @@ npm --prefix packages/coding-agent exec -- vitest run test/awesome-features.test
 
 ## Быстрая установка
 
-Установщики скачивают **готовый скомпилированный бинарник** из [GitHub Releases (`latest`)](https://github.com/Gl1ch5555/awesome-pi-agent/releases/tag/latest) в 4 параллельных потока.
+Установщики скачивают **готовый скомпилированный бинарник** (или `pi-termux-node.tar.gz` для нативного Termux без `proot`) из [GitHub Releases (`latest`)](https://github.com/Gl1ch5555/awesome-pi-agent/releases/tag/latest) в 4 параллельных потока.
 
-### Linux / macOS / Termux
+### Linux / macOS / Нативный Termux (без proot)
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Gl1ch5555/awesome-pi-agent/main/install.sh | bash

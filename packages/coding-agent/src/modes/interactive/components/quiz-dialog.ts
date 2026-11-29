@@ -287,6 +287,22 @@ export class QuizDialogComponent implements Component, Focusable {
 			}
 		}
 
+		if (q.multi && (data === "a" || data === "A")) {
+			const st = this.states[this.currentIndex]!;
+			st.skipped = false;
+			const allSelected = q.options.length > 0 && q.options.every((opt) => st.selected.has(opt));
+			if (allSelected) {
+				st.selected.clear();
+			} else {
+				for (const opt of q.options) {
+					st.selected.add(opt);
+				}
+			}
+			this.invalidate();
+			this.tui.requestRender();
+			return;
+		}
+
 		if (this.total > 1 && (data === "s" || data === "S")) {
 			this.currentIndex = this.total;
 			this.submitCursor = 0;
@@ -512,7 +528,7 @@ export class QuizDialogComponent implements Component, Focusable {
 		} else {
 			lines.push("");
 			const hint = q.multi
-				? "↑↓ move · space/1-8 toggle · enter next · ←→ prev/next · s submit · esc cancel"
+				? "↑↓ move · space/1-8 toggle · a all · enter next · ←→ prev/next · s submit · esc cancel"
 				: "↑↓ move · 1-8/enter select · ←→ prev/next · s submit · esc cancel";
 			lines.push(truncateToWidth(` ${theme.fg("dim", hint)}`, width));
 		}

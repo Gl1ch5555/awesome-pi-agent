@@ -11,7 +11,9 @@ const questionItemSchema = Type.Object({
 		maxItems: 8,
 		description: "2-8 concise answer choices.",
 	}),
-	multi: Type.Optional(Type.Boolean({ description: "Allow multiple selections (default false)." })),
+	multi: Type.Optional(
+		Type.Boolean({ description: "true=multi-select (ideas/features/filters); false/omit=single choice." }),
+	),
 	other: Type.Optional(Type.Boolean({ description: "Allow custom text input (default true)." })),
 });
 
@@ -185,8 +187,8 @@ export function createAskQuestionsToolDefinition(
 			"Present 1-40 test-style multiple-choice questions to the user in an interactive quiz UI and return compact numbered answers.",
 		promptSnippet: "Ask 1-40 test-style multiple-choice questions at once to clarify requirements or preferences",
 		promptGuidelines: [
-			"Use ask_questions proactively whenever requirements, architecture, UX, edge cases, or preferences are ambiguous — present a concise test (1-40 questions in one call) instead of guessing or writing a wall of text questions.",
-			"Keep each question and option string short to conserve context tokens; set multi: true when multiple choices apply.",
+			"Use ask_questions proactively whenever requirements, architecture, ideas, edge cases, or preferences have choices — present 1-40 concise test questions in one call instead of guessing or writing prose.",
+			"Set multi: true whenever multiple or all options can apply (ideas, features, checks); leave false/omitted for mutually exclusive choices. Keep q and options ultra-short to save tokens.",
 		],
 		parameters: askQuestionsSchema,
 		async execute(_toolCallId, params, signal) {
