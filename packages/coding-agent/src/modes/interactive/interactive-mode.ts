@@ -144,7 +144,7 @@ import { addMcpServerConfig } from "../../extensions/mcp/config.ts";
 import { PiWebServer } from "../web/web-server.ts";
 import { getChangelogPath, getNewEntries, normalizeChangelogLinks, parseChangelog } from "../../utils/changelog.ts";
 import { copyToClipboard, readClipboardFilePaths, readClipboardText } from "../../utils/clipboard.ts";
-import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
+import { extensionForImageMimeType, findLatestScreenshot, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
 import {
 	extractMultipleImagePathsFromText,
@@ -3575,6 +3575,8 @@ export class InteractiveMode {
 				}
 				this.editor.insertTextAtCursor?.(text);
 				this.ui.requestRender();
+			} else if (process.platform === "android" || process.env.TERMUX_VERSION) {
+				this.showStatus("Clipboard empty — use /screenshot to attach latest screenshot");
 			}
 		} catch (error) {
 			this.showError(`Failed to paste from clipboard: ${error instanceof Error ? error.message : String(error)}`);
@@ -3629,6 +3631,22 @@ export class InteractiveMode {
 			if (text === "/update") {
 				this.editor.setText("");
 				await this.handleUpdateCommand();
+				return;
+			}
+			if (text === "/screenshot") {
+				this.editor.setText("");
+				const latest = findLatestScreenshot();
+				if (!latest) {
+					const isTermux = process.platform === "android" || Boolean(process.env.TERMUX_VERSION);
+					this.showWarning(
+						isTermux
+							? "No screenshots found. Run 'termux-setup-storage' in Termux if storage access is not granted."
+							: "No screenshots found in standard screenshot folders.",
+					);
+					return;
+				}
+				this.insertImageMarkers([latest.path]);
+				this.showStatus(`Attached screenshot: ${path.basename(latest.path)}`);
 				return;
 			}
 			if (text === "/scoped-models") {

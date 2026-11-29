@@ -124,7 +124,7 @@ function buildRules(
 	}
 	if (selectedTools.includes("codemode")) {
 		addRule(
-			"Experimental Code Mode is enabled: use codemode to batch read/search/bash/filter operations via tools.* in one turn, but keep scripts concise (<80 lines) and prefer direct edit/write tools for large file changes so responses never truncate",
+			"PREFER `codemode` BY DEFAULT whenever a task needs 2+ read, grep, find, ls, web, or bash/powershell steps, output filtering, or multi-step logic: batch them in a single `codemode` script (`Promise.allSettled` / `outline()`) instead of sequential direct tool calls. Reserve direct `read`/`grep`/`find`/`bash` for a single isolated lookup, and use direct `edit`/`write` for large file writes so scripts stay under ~80 lines.",
 		);
 	}
 	const labeledTools = ["bash", "powershell", "codemode", "grep", "find", "ls", "web_search", "web_fetch"];

@@ -117,8 +117,8 @@ export interface CodemodeToolDetails {
 export const codemodeToolSystemPromptContribution = {
 	snippet: "Run JavaScript that calls other tools",
 	guidelines: [
-		"Use codemode to batch independent read/search/bash calls (Promise.allSettled), chain them, or filter large output, instead of many separate calls.",
-		"Keep each codemode script concise and modular (under ~80 lines per call); prefer direct edit/write tools for large file writes or multi-file edits so generation streams quickly and never truncates.",
+		"Default to `codemode` for any exploration, multi-file reading, search+read chains, or 2+ bash/powershell commands: run them together in one script with `Promise.allSettled` / `await outline()` instead of calling `read`/`grep`/`find`/`bash` one by one.",
+		"Keep each script under ~80 lines (split big workflows into multiple focused scripts) and use direct `edit`/`write` for large file changes.",
 	],
 } as const;
 

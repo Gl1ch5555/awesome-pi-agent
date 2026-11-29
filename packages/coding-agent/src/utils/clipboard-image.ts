@@ -1,8 +1,8 @@
 import { getNativeClipboard } from "@earendil-works/pi-tui";
 import { randomUUID } from "crypto";
-import { readFileSync, unlinkSync } from "fs";
-import { tmpdir } from "os";
-import { join } from "path";
+import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "fs";
+import { homedir, tmpdir } from "os";
+import { extname, join } from "path";
 
 import { runClipboardCommand } from "./clipboard-command.ts";
 import { detectSupportedImageMimeType } from "./mime.ts";
@@ -357,4 +357,61 @@ export async function readClipboardImage(options?: {
 	}
 
 	return image;
+}
+
+const SCREENSHOT_IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp"]);
+
+export function getScreenshotSearchDirs(
+	platform: NodeJS.Platform = process.platform,
+	env: NodeJS.ProcessEnv = process.env,
+): string[] {
+	const home = env.HOME?.trim() || homedir();
+	if (platform === "android" || env.TERMUX_VERSION) {
+		return [
+			join(home, "storage", "pictures", "Screenshots"),
+			join(home, "storage", "dcim", "Screenshots"),
+			"/storage/emulated/0/Pictures/Screenshots",
+			"/storage/emulated/0/DCIM/Screenshots",
+			"/sdcard/Pictures/Screenshots",
+			"/sdcard/DCIM/Screenshots",
+		];
+	}
+	if (platform === "darwin") {
+		return [join(home, "Desktop"), join(home, "Pictures", "Screenshots")];
+	}
+	if (platform === "win32") {
+		return [join(home, "Pictures", "Screenshots"), join(home, "OneDrive", "Pictures", "Screenshots")];
+	}
+	return [join(home, "Pictures", "Screenshots"), join(home, "Pictures")];
+}
+
+export function findLatestScreenshot(
+	dirs: string[] = getScreenshotSearchDirs(),
+): { path: string; mtimeMs: number } | null {
+	let best: { path: string; mtimeMs: number } | null = null;
+	const seenDirs = new Set<string>();
+	for (const dir of dirs) {
+		if (!dir || seenDirs.has(dir) || !existsSync(dir)) continue;
+		seenDirs.add(dir);
+		try {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				if (!entry.isFile()) continue;
+				const ext = extname(entry.name).toLowerCase();
+				if (!SCREENSHOT_IMAGE_EXTENSIONS.has(ext)) continue;
+				const fullPath = join(dir, entry.name);
+				try {
+					const stat = statSync(fullPath);
+					if (stat.size <= 0) continue;
+					if (!best || stat.mtimeMs > best.mtimeMs) {
+						best = { path: fullPath, mtimeMs: stat.mtimeMs };
+					}
+				} catch {
+					// ignore unreadable file
+				}
+			}
+		} catch {
+			// ignore unreadable directory (e.g. Termux without termux-setup-storage)
+		}
+	}
+	return best;
 }
