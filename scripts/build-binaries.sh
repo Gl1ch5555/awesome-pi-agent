@@ -10,9 +10,9 @@
 #   --skip-install       Skip npm ci
 #   --skip-build         Skip the package build
 #   --offline-model-data Build with bundled model data instead of refreshing it
-#   --platform <name>    Build only for specified platform (darwin-arm64, darwin-x64, linux-x64, linux-arm64, windows-x64, windows-arm64)
+#   --platform <name>    Build only for specified platform (darwin-arm64, darwin-x64, linux-x64, linux-arm64, windows-x64, windows-arm64, termux-node)
 #   --out <dir>          Output directory (default: packages/coding-agent/binaries)
-#
+
 # Output:
 #   packages/coding-agent/binaries/
 #     pi-darwin-arm64.tar.gz
@@ -21,6 +21,7 @@
 #     pi-linux-arm64.tar.gz
 #     pi-windows-x64.zip
 #     pi-windows-arm64.zip
+#     pi-termux-node.tar.gz
 
 set -euo pipefail
 
@@ -64,11 +65,11 @@ done
 # Validate platform if specified
 if [[ -n "$PLATFORM" ]]; then
     case "$PLATFORM" in
-        darwin-arm64|darwin-x64|linux-x64|linux-arm64|windows-x64|windows-arm64)
+        darwin-arm64|darwin-x64|linux-x64|linux-arm64|windows-x64|windows-arm64|termux-node)
             ;;
         *)
             echo "Invalid platform: $PLATFORM"
-            echo "Valid platforms: darwin-arm64, darwin-x64, linux-x64, linux-arm64, windows-x64, windows-arm64"
+            echo "Valid platforms: darwin-arm64, darwin-x64, linux-x64, linux-arm64, windows-x64, windows-arm64, termux-node"
             exit 1
             ;;
     esac
@@ -105,16 +106,20 @@ cd packages/coding-agent
 
 # Clean previous builds
 rm -rf "$OUTPUT_DIR"
-mkdir -p "$OUTPUT_DIR"/{darwin-arm64,darwin-x64,linux-x64,linux-arm64,windows-x64,windows-arm64}
+mkdir -p "$OUTPUT_DIR"/{darwin-arm64,darwin-x64,linux-x64,linux-arm64,windows-x64,windows-arm64,termux-node}
 
 # Determine which platforms to build
 if [[ -n "$PLATFORM" ]]; then
     PLATFORMS=("$PLATFORM")
 else
-    PLATFORMS=(darwin-arm64 darwin-x64 linux-x64 linux-arm64 windows-x64 windows-arm64)
+    PLATFORMS=(darwin-arm64 darwin-x64 linux-x64 linux-arm64 windows-x64 windows-arm64 termux-node)
 fi
 
 for platform in "${PLATFORMS[@]}"; do
+    if [[ "$platform" == "termux-node" ]]; then
+        echo "Staging $platform (Node.js bundle for native Termux)..."
+        continue
+    fi
     echo "Building for $platform..."
     bun_target="bun-$platform"
     if [[ "$platform" == *-x64 ]]; then
@@ -142,6 +147,19 @@ echo "==> Creating release archives..."
 
 # Copy shared files to each platform directory
 for platform in "${PLATFORMS[@]}"; do
+    if [[ "$platform" == "termux-node" ]]; then
+        mkdir -p "$OUTPUT_DIR/$platform/dist/modes/interactive" "$OUTPUT_DIR/$platform/dist/core" "$OUTPUT_DIR/$platform/node_modules/@silvia-odwyer" "$OUTPUT_DIR/$platform/node_modules/quickjs-wasi"
+        cp package.json README.md CHANGELOG.md "$OUTPUT_DIR/$platform/"
+        cp -r docs examples "$OUTPUT_DIR/$platform/"
+        cp -r dist/bundle "$OUTPUT_DIR/$platform/dist/"
+        cp -r dist/modes/interactive/theme "$OUTPUT_DIR/$platform/dist/modes/interactive/"
+        cp -r dist/modes/interactive/assets "$OUTPUT_DIR/$platform/dist/modes/interactive/"
+        cp -r dist/core/export-html "$OUTPUT_DIR/$platform/dist/core/"
+        cp -r ../../node_modules/@silvia-odwyer/photon-node "$OUTPUT_DIR/$platform/node_modules/@silvia-odwyer/"
+        cp -r ../../node_modules/jiti "$OUTPUT_DIR/$platform/node_modules/"
+        cp ../../node_modules/quickjs-wasi/package.json ../../node_modules/quickjs-wasi/quickjs.wasm "$OUTPUT_DIR/$platform/node_modules/quickjs-wasi/"
+        continue
+    fi
     cp package.json "$OUTPUT_DIR/$platform/"
     cp README.md "$OUTPUT_DIR/$platform/"
     cp CHANGELOG.md "$OUTPUT_DIR/$platform/"
@@ -196,6 +214,8 @@ echo "Extracted directories for testing:"
 for platform in "${PLATFORMS[@]}"; do
     if [[ "$platform" == windows-* ]]; then
         echo "  $OUTPUT_DIR/$platform/pi.exe"
+    elif [[ "$platform" == "termux-node" ]]; then
+        echo "  $OUTPUT_DIR/$platform/dist/bundle/cli.js"
     else
         echo "  $OUTPUT_DIR/$platform/pi"
     fi

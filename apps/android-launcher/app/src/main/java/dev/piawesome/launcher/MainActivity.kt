@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         root.addView(statusText)
 
         subText = TextView(this).apply {
-            text = "Termux · proot · zsh · pi"
+            text = "Termux · native · pi"
             textSize = 12f
             setTextColor(Color.parseColor("#71717a"))
             gravity = Gravity.CENTER
@@ -152,7 +152,7 @@ class MainActivity : Activity() {
         errorCard.addView(errorDetail)
 
         val distroLabel = TextView(this).apply {
-            text = "proot-distro (пусто = автоопределение):"
+            text = "proot-distro (необязательно; пусто = нативный Termux):"
             textSize = 11f
             setTextColor(Color.parseColor("#71717a"))
             setPadding(0, 0, 0, dp(4))
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
         errorCard.visibility = View.GONE
         appSettingsButton.visibility = View.GONE
         statusText.text = "Запуск Pi Awesome..."
-        subText.text = "Termux · proot · zsh · pi"
+        subText.text = "Termux · native · pi"
 
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ launchTermuxPi() }, 300)
@@ -305,7 +305,7 @@ class MainActivity : Activity() {
     private fun launchTermuxPi() {
         if (!isTermuxInstalled()) {
             showError(
-                "Termux не найден.\nУстановите Termux (F-Droid / GitHub) и настройте proot-distro с zsh и pi-awesome.",
+                "Termux не найден.\nУстановите Termux (F-Droid / GitHub) и установите pi-awesome.",
                 showAppSettings = false
             )
             return
@@ -340,7 +340,7 @@ class MainActivity : Activity() {
             handler.postDelayed({
                 spinner.visibility = View.GONE
                 statusText.text = "Запущено в Termux"
-                subText.text = "proot · zsh · pi"
+                subText.text = "Termux · native · pi"
                 errorCard.visibility = View.VISIBLE
                 appSettingsButton.visibility = View.GONE
                 errorDetail.text = "Если Termux не открылся автоматически, проверьте allow-external-apps = true в ~/.termux/termux.properties."
@@ -378,22 +378,18 @@ class MainActivity : Activity() {
     private fun buildLaunchScript(explicitDistro: String): String {
         val safeDistro = explicitDistro.replace(Regex("[^a-zA-Z0-9._-]"), "")
         return buildString {
+            append("export PATH=\"\$PREFIX/bin:\$HOME/.local/bin:\$PATH\"; ")
             append("DISTRO=\"$safeDistro\"; ")
-            append("if [ -z \"\$DISTRO\" ] && [ -f \"\$HOME/.pi-awesome-distro\" ]; then DISTRO=\"\$(tr -d '[:space:]' < \"\$HOME/.pi-awesome-distro\")\"; fi; ")
             append("if [ -z \"\$DISTRO\" ]; then ")
-            append("ROOTFS_DIR=\"\$PREFIX/var/lib/proot-distro/installed-rootfs\"; ")
-            append("for cand in ubuntu debian archlinux alpine; do ")
-            append("if [ -d \"\$ROOTFS_DIR/\$cand\" ]; then DISTRO=\"\$cand\"; break; fi; ")
-            append("done; ")
-            append("if [ -z \"\$DISTRO\" ] && [ -d \"\$ROOTFS_DIR\" ]; then DISTRO=\"\$(ls -1 \"\$ROOTFS_DIR\" 2>/dev/null | head -n1)\"; fi; ")
+            append("if command -v pi-awesome >/dev/null 2>&1; then pi-awesome; exec \${SHELL:-bash} -l; fi; ")
+            append("if [ -x \"\$HOME/.local/bin/pi-awesome\" ]; then \"\$HOME/.local/bin/pi-awesome\"; exec \${SHELL:-bash} -l; fi; ")
+            append("if [ -f \"\$HOME/.pi-awesome-distro\" ]; then DISTRO=\"\$(tr -d '[:space:]' < \"\$HOME/.pi-awesome-distro\")\"; fi; ")
             append("fi; ")
             append("if [ -n \"\$DISTRO\" ] && command -v proot-distro >/dev/null 2>&1; then ")
             append("exec proot-distro login \"\$DISTRO\" --shared-tmp -- zsh -l -i -c 'if command -v pi-awesome >/dev/null 2>&1; then pi-awesome; elif command -v pi >/dev/null 2>&1; then pi; else echo \"pi-awesome не найден в proot\"; fi; exec zsh -l'; ")
-            append("elif command -v proot-distro >/dev/null 2>&1; then ")
-            append("echo 'proot-distro не установлен. Пример: proot-distro install ubuntu'; ")
-            append("exec zsh -l 2>/dev/null || exec bash -l; ")
             append("else ")
-            append("exec zsh -l -i -c 'if command -v pi-awesome >/dev/null 2>&1; then pi-awesome; elif command -v pi >/dev/null 2>&1; then pi; fi; exec zsh -l'; ")
+            append("echo 'pi-awesome не найден. Установите: curl -fsSL https://raw.githubusercontent.com/Gl1ch5555/awesome-pi-agent/main/install.sh | bash'; ")
+            append("exec \${SHELL:-bash} -l; ")
             append("fi")
         }
     }
@@ -410,7 +406,7 @@ class MainActivity : Activity() {
     private fun showError(message: String, showAppSettings: Boolean) {
         spinner.visibility = View.GONE
         statusText.text = "Требуется настройка"
-        subText.text = "Termux · proot · zsh · pi"
+        subText.text = "Termux · native · pi"
         errorDetail.text = message
         appSettingsButton.visibility = if (showAppSettings) View.VISIBLE else View.GONE
         errorCard.visibility = View.VISIBLE

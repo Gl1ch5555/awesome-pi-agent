@@ -131,25 +131,70 @@ command -v tar >/dev/null 2>&1 || fail "tar is required."
 
 OS_RAW="$(uname -s)"
 ARCH_RAW="$(uname -m)"
+IS_TERMUX=0
+if [ -n "${TERMUX_VERSION:-}" ] || [ "$(uname -o 2>/dev/null || true)" = "Android" ]; then
+  IS_TERMUX=1
+fi
 
-case "$OS_RAW" in
-  Linux)  PLATFORM_OS="linux" ;;
-  Darwin) PLATFORM_OS="darwin" ;;
-  *) fail "Unsupported OS: $OS_RAW" ;;
-esac
+if [ "$IS_TERMUX" -eq 1 ]; then
+  PLATFORM_OS="termux"
+  if [ -z "${PI_BIN_DIR:-}" ] && [ -n "${PREFIX:-}" ] && [ -w "${PREFIX}/bin" ]; then
+    BIN_DIR="${PREFIX}/bin"
+  fi
+else
+  case "$OS_RAW" in
+    Linux)  PLATFORM_OS="linux" ;;
+    Darwin) PLATFORM_OS="darwin" ;;
+    *) fail "Unsupported OS: $OS_RAW" ;;
+  esac
+fi
 
 case "$ARCH_RAW" in
   x86_64|amd64) PLATFORM_ARCH="x64" ;;
   arm64|aarch64) PLATFORM_ARCH="arm64" ;;
+  armv7l|armv8l|arm*) PLATFORM_ARCH="arm" ;;
   *) fail "Unsupported CPU architecture: $ARCH_RAW" ;;
 esac
 
-ASSET_NAME="pi-${PLATFORM_OS}-${PLATFORM_ARCH}.tar.gz"
+if [ "$IS_TERMUX" -eq 1 ]; then
+  ASSET_NAME="pi-termux-node.tar.gz"
+  ENTRY_REL="dist/bundle/cli.js"
+else
+  if [ "$PLATFORM_ARCH" = "arm" ]; then
+    fail "Unsupported CPU architecture for prebuilt binary: $ARCH_RAW"
+  fi
+  ASSET_NAME="pi-${PLATFORM_OS}-${PLATFORM_ARCH}.tar.gz"
+  ENTRY_REL="pi"
+fi
 RELEASE_BASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/latest"
 
 ok "platform ${PLATFORM_OS}-${PLATFORM_ARCH}"
 info "install dir: $INSTALL_ROOT"
-info "command:     $CMD_NAME"
+info "command:     $CMD_NAME ($BIN_DIR/$CMD_NAME)"
+
+if [ "$IS_TERMUX" -eq 1 ]; then
+  need_node=0
+  if ! command -v node >/dev/null 2>&1; then
+    need_node=1
+  else
+    NODE_VER="$(node -v | sed 's/^v//')"
+    NODE_MAJOR="$(echo "$NODE_VER" | cut -d. -f1)"
+    NODE_MINOR="$(echo "$NODE_VER" | cut -d. -f2)"
+    if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 19 ]; }; then
+      need_node=1
+    fi
+  fi
+  if [ "$need_node" -eq 1 ]; then
+    if command -v pkg >/dev/null 2>&1; then
+      info "Installing/updating Node.js via Termux pkg..."
+      pkg update -y && pkg install -y nodejs
+    else
+      fail "Node.js >= 22.19.0 is required on native Termux. Run: pkg install nodejs"
+    fi
+  fi
+  command -v node >/dev/null 2>&1 || fail "Node.js >= 22.19.0 is required. Run: pkg install nodejs"
+  ok "node $(node -v)"
+fi
 
 mkdir -p "$INSTALL_ROOT" "$BIN_DIR"
 TMP_DIR="$(mktemp -d)"
@@ -366,19 +411,19 @@ if [ "$FORCE_SOURCE" != "1" ]; then
     STAGE_DIR="$TMP_DIR/stage"
     mkdir -p "$STAGE_DIR"
     info "Extracting archive..."
-    if ! (tar -xzf "$ARCHIVE_PATH" -C "$STAGE_DIR" && [ -x "$STAGE_DIR/pi/pi" ]); then
+    if ! (tar -xzf "$ARCHIVE_PATH" -C "$STAGE_DIR" && [ -e "$STAGE_DIR/pi/$ENTRY_REL" ]); then
       warn "Archive incomplete, retrying single stream..."
       rm -rf "$STAGE_DIR" "$ARCHIVE_PATH"
       mkdir -p "$STAGE_DIR"
       download_single_with_resume "${RELEASE_BASE}/${ASSET_NAME}" "$ARCHIVE_PATH" 0 || true
       tar -xzf "$ARCHIVE_PATH" -C "$STAGE_DIR" 2>/dev/null || true
     fi
-    if [ -x "$STAGE_DIR/pi/pi" ]; then
+    if [ -e "$STAGE_DIR/pi/$ENTRY_REL" ]; then
       rm -rf "$APP_DIR"
       mv "$STAGE_DIR/pi" "$APP_DIR"
-      chmod +x "$APP_DIR/pi"
+      chmod +x "$APP_DIR/$ENTRY_REL"
       PREBUILT_OK=1
-      ok "Installed prebuilt binary into $APP_DIR"
+      ok "Installed prebuilt bundle into $APP_DIR"
     else
       warn "Prebuilt archive extraction failed, falling back to source build..."
     fi
@@ -394,10 +439,17 @@ TARGET_BIN="$BIN_DIR/$CMD_NAME"
 
 if [ "$PREBUILT_OK" -eq 1 ]; then
   step "3/3" "Linking ${CMD_NAME} & saving version metadata"
-  cat > "$TARGET_BIN" <<EOF
+  if [ "$IS_TERMUX" -eq 1 ]; then
+    cat > "$TARGET_BIN" <<EOF
+#!/usr/bin/env bash
+exec node "$APP_DIR/dist/bundle/cli.js" "\$@"
+EOF
+  else
+    cat > "$TARGET_BIN" <<EOF
 #!/usr/bin/env bash
 exec "$APP_DIR/pi" "\$@"
 EOF
+  fi
   chmod +x "$TARGET_BIN"
   ok "Installed $TARGET_BIN"
 
@@ -482,6 +534,16 @@ fi
 if [ "$PLATFORM_OS" = "linux" ]; then
   if ! command -v parecord >/dev/null 2>&1 && ! command -v arecord >/dev/null 2>&1 && ! command -v ffmpeg >/dev/null 2>&1 && ! command -v sox >/dev/null 2>&1; then
     warn "No audio recorder found for Hold-Space voice input. Install one of: pulseaudio-utils (parecord), alsa-utils (arecord), ffmpeg, or sox."
+  fi
+elif [ "$IS_TERMUX" -eq 1 ]; then
+  missing_pkgs=()
+  command -v rg >/dev/null 2>&1 || missing_pkgs+=(ripgrep)
+  command -v fd >/dev/null 2>&1 || missing_pkgs+=(fd)
+  if [ "${#missing_pkgs[@]}" -gt 0 ]; then
+    info "Recommended Termux tools for grep/find: pkg install ${missing_pkgs[*]}"
+  fi
+  if ! command -v termux-clipboard-get >/dev/null 2>&1; then
+    info "Optional clipboard support: install Termux:API app + pkg install termux-api"
   fi
 fi
 

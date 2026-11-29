@@ -8,12 +8,15 @@ import { spawn } from "node:child_process";
  * `start` runs, which would make attacker-controlled URLs injectable.
  */
 export function openBrowser(target: string): void {
+	const isTermux = process.platform === "android" || Boolean(process.env.TERMUX_VERSION);
 	const [cmd, args]: [string, string[]] =
 		process.platform === "darwin"
 			? ["open", [target]]
 			: process.platform === "win32"
 				? ["rundll32", ["url.dll,FileProtocolHandler", target]]
-				: ["xdg-open", [target]];
+				: isTermux
+					? [/^https?:\/\//i.test(target) ? "termux-open-url" : "termux-open", [target]]
+					: ["xdg-open", [target]];
 
 	// spawn reports launcher failures (for example, missing xdg-open) via an
 	// error event. Browser launch is best-effort: callers still present the target
@@ -21,7 +24,7 @@ export function openBrowser(target: string): void {
 	// On WSL, xdg-open launches explorer.exe, which fails when the cwd's
 	// \\wsl.localhost\... path exceeds MAX_PATH (#11592). The target is a URL,
 	// so no launcher needs pi's cwd.
-	spawn(cmd, args, { stdio: "ignore", detached: true, cwd: "/" })
+	spawn(cmd, args, { stdio: "ignore", detached: true, cwd: isTermux ? process.env.HOME || "/" : "/" })
 		.on("error", () => {})
 		.unref();
 }

@@ -125,9 +125,16 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
 		);
 	}
 
-	// Unix: try /bin/bash, then bash on PATH, then fallback to sh
+	// Unix: try /bin/bash, Termux $PREFIX/bin/bash, then bash on PATH, then fallback to sh
 	if (shellPathExists("/bin/bash")) {
 		return getBashShellConfig("/bin/bash");
+	}
+
+	if (process.env.PREFIX) {
+		const prefixBash = join(process.env.PREFIX, "bin", "bash");
+		if (shellPathExists(prefixBash)) {
+			return getBashShellConfig(prefixBash);
+		}
 	}
 
 	const bashOnPath = findExecutableOnPath("bash");

@@ -49,9 +49,10 @@ jobs:
           chmod +x scripts/build-binaries.sh
           ./scripts/build-binaries.sh --skip-install --skip-build --out release-assets
 
-      - name: Smoke-test Linux x64 binary
+      - name: Smoke-test Linux x64 binary & Termux Node bundle
         run: |
           ./release-assets/linux-x64/pi --version
+          node ./release-assets/termux-node/dist/bundle/cli.js --version
 
       - name: Prepare version metadata
         run: |
@@ -78,6 +79,7 @@ jobs:
             release-assets/pi-darwin-x64.tar.gz
             release-assets/pi-windows-x64.zip
             release-assets/pi-windows-arm64.zip
+            release-assets/pi-termux-node.tar.gz
             release-assets/version.json
 
   build-windows-desktop:
@@ -163,6 +165,7 @@ jobs:
             pi-darwin-x64.tar.gz \
             pi-windows-x64.zip \
             pi-windows-arm64.zip \
+            pi-termux-node.tar.gz \
             pi-desktop-windows-x64.zip \
             pi-desktop-windows-arm64.zip \
             pi-awesome-android.apk \
@@ -189,6 +192,7 @@ jobs:
             release-assets/pi-darwin-x64.tar.gz
             release-assets/pi-windows-x64.zip
             release-assets/pi-windows-arm64.zip
+            release-assets/pi-termux-node.tar.gz
             release-assets/pi-desktop-windows-x64.zip
             release-assets/pi-desktop-windows-arm64.zip
             release-assets/pi-awesome-android.apk

@@ -50,7 +50,14 @@ export function getVersionStatePath(): string {
 	return join(getInstallRootDir(), "version.json");
 }
 
+function isTermuxAndroid(): boolean {
+	return process.platform === "android" || Boolean(process.env.TERMUX_VERSION);
+}
+
 export function getPlatformReleaseAssetName(): string | undefined {
+	if (isTermuxAndroid()) {
+		return "pi-termux-node.tar.gz";
+	}
 	const os =
 		process.platform === "win32"
 			? "windows"
@@ -505,10 +512,15 @@ async function tryUpdateFromPrebuiltRelease(
 			targetExeDir = versionedDir;
 			cleanupOldWindowsVersions(installRoot, targetExeDir);
 		} else {
+			const isTermux = isTermuxAndroid();
 			await runCommand("tar", ["-xzf", archivePath, "-C", stageDir], tempDir);
 			const extractedApp = join(stageDir, "pi");
-			if (!existsSync(join(extractedApp, "pi"))) {
-				return { ok: false, reason: "Archive did not contain pi binary" };
+			const entryRel = isTermux ? join("dist", "bundle", "cli.js") : "pi";
+			if (!existsSync(join(extractedApp, entryRel))) {
+				return {
+					ok: false,
+					reason: isTermux ? "Archive did not contain dist/bundle/cli.js" : "Archive did not contain pi binary",
+				};
 			}
 
 			const backupDir = join(installRoot, "app.old");
@@ -517,16 +529,26 @@ async function tryUpdateFromPrebuiltRelease(
 				renameSync(appDir, backupDir);
 			}
 			cpSync(extractedApp, appDir, { recursive: true, force: true });
-			chmodSync(join(appDir, "pi"), 0o755);
+			chmodSync(join(appDir, entryRel), 0o755);
 			rmSync(backupDir, { recursive: true, force: true });
 		}
 
-		const binDir = process.env.PI_BIN_DIR?.trim() || join(homedir(), ".local", "bin");
+		const defaultBinDir =
+			isTermuxAndroid() && process.env.PREFIX ? join(process.env.PREFIX, "bin") : join(homedir(), ".local", "bin");
+		const binDir = process.env.PI_BIN_DIR?.trim() || defaultBinDir;
 		mkdirSync(binDir, { recursive: true });
 		if (process.platform === "win32") {
 			const appExe = join(targetExeDir, "pi.exe");
 			writeFileSync(join(binDir, "pi-awesome.cmd"), `@echo off\r\n"${appExe}" %*\r\n`, "ascii");
 			writeFileSync(join(binDir, "pi-awesome.ps1"), `#!/usr/bin/env pwsh\n& "${appExe}" @args\n`, "utf8");
+		} else if (isTermuxAndroid()) {
+			const targetBin = join(binDir, "pi-awesome");
+			writeFileSync(
+				targetBin,
+				`#!/usr/bin/env bash\nexec node "${join(appDir, "dist", "bundle", "cli.js")}" "$@"\n`,
+				"utf8",
+			);
+			chmodSync(targetBin, 0o755);
 		} else {
 			const targetBin = join(binDir, "pi-awesome");
 			writeFileSync(targetBin, `#!/usr/bin/env bash\nexec "${join(appDir, "pi")}" "$@"\n`, "utf8");
