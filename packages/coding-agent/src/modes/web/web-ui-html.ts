@@ -495,6 +495,7 @@ button[data-pi-thinking-off="1"] {
         <div style="display:flex;gap:6px;">
           <button type="button" id="pi-proj-up" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">.. Вверх</button>
           <button type="button" id="pi-proj-home" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">Home</button>
+          <button type="button" id="pi-proj-storage" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;display:none;">Память</button>
         </div>
       </div>
       <div id="pi-proj-dirs" class="pi-proj-dirs"></div>
@@ -509,8 +510,10 @@ button[data-pi-thinking-off="1"] {
   const dirsEl = document.getElementById('pi-proj-dirs');
   const errEl = document.getElementById('pi-proj-err');
   const createCb = document.getElementById('pi-proj-create');
+  const storageBtn = document.getElementById('pi-proj-storage');
   let parentDir = null;
   let homeDir = '';
+  let storageDir = '';
 
   async function loadDirs(targetPath) {
     errEl.textContent = '';
@@ -521,6 +524,8 @@ button[data-pi-thinking-off="1"] {
       pathInput.value = data.current || '';
       parentDir = data.parent || null;
       homeDir = data.home || '';
+      storageDir = data.storage || '';
+      if (storageBtn) storageBtn.style.display = storageDir ? '' : 'none';
       dirsEl.innerHTML = '';
       for (const d of (data.dirs || [])) {
         const btn = document.createElement('button');
@@ -577,6 +582,7 @@ button[data-pi-thinking-off="1"] {
   backdrop?.addEventListener('click', (e) => { if (e.target === backdrop) closeProjectModal(); });
   document.getElementById('pi-proj-up')?.addEventListener('click', () => { if (parentDir) void loadDirs(parentDir); });
   document.getElementById('pi-proj-home')?.addEventListener('click', () => { if (homeDir) void loadDirs(homeDir); });
+  storageBtn?.addEventListener('click', () => { if (storageDir) void loadDirs(storageDir); });
   document.getElementById('pi-proj-open')?.addEventListener('click', () => void submitProject());
   pathInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); void submitProject(); }

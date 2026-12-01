@@ -854,10 +854,22 @@ export class PiWebServer {
 			} catch {
 				// ignore permission errors
 			}
+			const storageCandidates = [join(home, "storage", "shared"), "/storage/emulated/0", "/sdcard"];
+			const storage =
+				process.platform === "android" || Boolean(process.env.TERMUX_VERSION)
+					? storageCandidates.find((candidate) => {
+							try {
+								return existsSync(candidate);
+							} catch {
+								return false;
+							}
+						}) ?? null
+					: null;
 			this.sendJson(res, 200, {
 				current,
 				parent: parent !== current ? parent : null,
 				home,
+				storage,
 				dirs,
 			});
 			return;
