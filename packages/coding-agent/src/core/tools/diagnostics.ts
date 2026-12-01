@@ -238,6 +238,25 @@ export async function collectPostEditDiagnostics(
 			return undefined;
 		}
 
+		if (ext === ".js" || ext === ".mjs" || ext === ".cjs") {
+			const res = await runDiagCommand(process.execPath, ["--check", filePath], cwd, timeoutMs);
+			if (res.exitCode !== 0 && (res.stderr || res.stdout)) {
+				const lines = filterLinesForFile(`${res.stderr}\n${res.stdout}`, filePath, cwd);
+				if (lines.length > 0) return `Diagnostics (${base}):\n  ${lines.join("\n  ")}`;
+			}
+			return undefined;
+		}
+
+		if (ext === ".sh" || ext === ".bash") {
+			const bashBin = process.platform === "win32" ? "bash" : "/bin/bash";
+			const res = await runDiagCommand(bashBin, ["-n", filePath], cwd, timeoutMs);
+			if (!res.notFound && res.exitCode !== 0 && (res.stderr || res.stdout)) {
+				const lines = filterLinesForFile(`${res.stderr}\n${res.stdout}`, filePath, cwd);
+				if (lines.length > 0) return `Diagnostics (${base}):\n  ${lines.join("\n  ")}`;
+			}
+			return undefined;
+		}
+
 		if (ext === ".ts" || ext === ".tsx" || ext === ".mts" || ext === ".cts") {
 			const tsconfig = findNearestUpward(fileDir, ["tsconfig.json"]);
 			const projectDir = tsconfig ? dirname(tsconfig) : fileDir;
@@ -247,7 +266,19 @@ export async function collectPostEditDiagnostics(
 				(existsSync(isolatedTsBin) ? isolatedTsBin : process.platform === "win32" ? "tsc.cmd" : "tsc");
 			const args = tsconfig
 				? ["--noEmit", "--pretty", "false", "--incremental", "-p", tsconfig]
-				: ["--noEmit", "--pretty", "false", filePath];
+				: [
+						"--noEmit",
+						"--pretty",
+						"false",
+						"--target",
+						"ES2022",
+						"--module",
+						"NodeNext",
+						"--moduleResolution",
+						"NodeNext",
+						"--skipLibCheck",
+						filePath,
+					];
 			const res = await runDiagCommand(localTsc, args, projectDir, timeoutMs);
 			if (res.notFound) {
 				const tsDir = join(homedir(), ".pi-awesome", "tools", "ts");

@@ -163,8 +163,12 @@ export class QuizDialogComponent implements Component, Focusable {
 	}
 
 	private optionCountFor(q: AskQuestionItem): number {
-		// options + (Other if enabled) + (Skip if multi-question)
-		return q.options.length + (q.other ? 1 : 0) + (this.total > 1 ? 1 : 0);
+		// options + (Other if enabled) + (Skip if multi-question) + (Next/Done button if multi-select)
+		return q.options.length + (q.other ? 1 : 0) + (this.total > 1 ? 1 : 0) + (q.multi ? 1 : 0);
+	}
+
+	private multiNextIndexFor(q: AskQuestionItem): number {
+		return q.multi ? q.options.length + (q.other ? 1 : 0) + (this.total > 1 ? 1 : 0) : -1;
 	}
 
 	private selectOptionAt(index: number, advanceSingle: boolean): void {
@@ -199,6 +203,7 @@ export class QuizDialogComponent implements Component, Focusable {
 
 		const otherIndex = q.other ? q.options.length : -1;
 		const skipIndex = this.total > 1 ? q.options.length + (q.other ? 1 : 0) : -1;
+		const nextIndex = this.multiNextIndexFor(q);
 
 		if (index === otherIndex) {
 			this.editingCustom = true;
@@ -213,6 +218,11 @@ export class QuizDialogComponent implements Component, Focusable {
 			st.selected.clear();
 			st.custom = "";
 			st.skipped = true;
+			this.advanceAfterAnswer();
+			return;
+		}
+
+		if (index === nextIndex) {
 			this.advanceAfterAnswer();
 		}
 	}
@@ -340,20 +350,19 @@ export class QuizDialogComponent implements Component, Focusable {
 			return;
 		}
 
-		if (data === " " && q.multi && this.optionCursor < q.options.length) {
-			this.selectOptionAt(this.optionCursor, false);
+		if (data === " " && q.multi) {
+			if (this.optionCursor < q.options.length) {
+				this.selectOptionAt(this.optionCursor, false);
+			} else if (this.optionCursor === this.multiNextIndexFor(q)) {
+				this.advanceAfterAnswer();
+			}
 			return;
 		}
 
 		if (matchesKey(data, Key.enter)) {
 			if (q.multi && this.optionCursor < q.options.length) {
-				// If nothing selected yet, toggle current; otherwise advance
-				const st = this.states[this.currentIndex]!;
-				if (st.selected.size === 0 && !st.custom.trim()) {
-					this.selectOptionAt(this.optionCursor, false);
-				} else {
-					this.advanceAfterAnswer();
-				}
+				// Always toggle checkbox in multi-select mode; advance via Next/Done, →, Tab, or s
+				this.selectOptionAt(this.optionCursor, false);
 				return;
 			}
 			this.selectOptionAt(this.optionCursor, true);
@@ -518,6 +527,20 @@ export class QuizDialogComponent implements Component, Focusable {
 			lines.push(truncateToWidth(` ${prefix}${styled}`, width));
 		}
 
+		if (q.multi) {
+			const nextIdx = this.multiNextIndexFor(q);
+			const focused = !this.editingCustom && nextIdx === this.optionCursor;
+			const prefix = focused ? theme.fg("accent", "> ") : "  ";
+			const nextLabel =
+				this.total === 1
+					? "Submit ->"
+					: this.currentIndex < this.total - 1
+						? "Next question ->"
+						: "Review & Submit ->";
+			const styled = focused ? theme.fg("accent", theme.bold(nextLabel)) : theme.fg("success", nextLabel);
+			lines.push(truncateToWidth(` ${prefix}${styled}`, width));
+		}
+
 		if (this.editingCustom) {
 			lines.push("");
 			lines.push(truncateToWidth(` ${theme.fg("accent", "Custom answer:")}`, width));
@@ -528,7 +551,7 @@ export class QuizDialogComponent implements Component, Focusable {
 		} else {
 			lines.push("");
 			const hint = q.multi
-				? "↑↓ move · space/1-8 toggle · a all · enter next · ←→ prev/next · s submit · esc cancel"
+				? "↑↓ move · space/enter/1-8 toggle · a all · →/tab next · s submit · esc cancel"
 				: "↑↓ move · 1-8/enter select · ←→ prev/next · s submit · esc cancel";
 			lines.push(truncateToWidth(` ${theme.fg("dim", hint)}`, width));
 		}

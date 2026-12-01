@@ -9,7 +9,7 @@ import {
 	normalizeToLF,
 } from "./edit-diff.ts";
 import { collectPostEditDiagnostics } from "./diagnostics.ts";
-import { applyHashlineOrExactEdits, type HashlineEdit } from "./hashline.ts";
+import { applyHashlineOrExactEdits, computeLineHash, type HashlineEdit } from "./hashline.ts";
 import { withFileMutationQueue } from "./file-mutation-queue.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { type EditRenderState, editRenderers } from "./renderers/edit.ts";
@@ -230,13 +230,33 @@ export function createEditToolDefinition(
 						? await collectPostEditDiagnostics(absolutePath, ctx?.cwd || cwd)
 						: undefined;
 
+				const usedHashline = edits.some((e) => typeof e.anchor === "string");
+				let anchorHint = "";
+				if (usedHashline && replacements.length > 0) {
+					const newLines = newContent.split("\n");
+					const snippets: string[] = [];
+					let delta = 0;
+					for (const rep of replacements) {
+						const newIdx = Math.max(0, rep.matchIndex + delta);
+						const startLine = newContent.slice(0, newIdx).split("\n").length;
+						const insertedCount = rep.newText.split("\n").length;
+						if (snippets.length < 6) {
+							for (let l = startLine; l < startLine + Math.min(insertedCount, 3) && l <= newLines.length; l++) {
+								snippets.push(`  ${l}#${computeLineHash(newLines[l - 1]!)}: ${newLines[l - 1]!}`);
+							}
+						}
+						delta += rep.newText.length - rep.matchLength;
+					}
+					if (snippets.length > 0) {
+						anchorHint = `\n\nUpdated anchors:\n${snippets.slice(0, 6).join("\n")}`;
+					}
+				}
+
 				return {
 					content: [
 						{
 							type: "text",
-							text: diagNote
-								? `Successfully replaced ${edits.length} block(s) in ${path}.\n\n${diagNote}`
-								: `Successfully replaced ${edits.length} block(s) in ${path}.`,
+							text: `Successfully replaced ${edits.length} block(s) in ${path}.${anchorHint}${diagNote ? `\n\n${diagNote}` : ""}`,
 						},
 					],
 					details: editDiff,

@@ -630,7 +630,7 @@ export async function executeCodemode(
 			tools: sandboxTools,
 			globals: [
 				...createDiscoveryGlobals(callable, samples, options),
-				createOutlineGlobal(ctx?.cwd ?? process.cwd()),
+				createOutlineGlobal(ctx?.cwd ?? process.cwd(), toolCallId, calls, publish),
 				...createBackgroundPollGlobals(),
 				{
 					name: "progress",
@@ -851,7 +851,12 @@ function createBackgroundPollGlobals(): CodemodeTool[] {
 	];
 }
 
-function createOutlineGlobal(cwd: string): CodemodeTool {
+function createOutlineGlobal(
+	cwd: string,
+	toolCallId: string,
+	calls: CodemodeNestedCall[],
+	publish: () => void,
+): CodemodeTool {
 	return {
 		name: "outline",
 		spread: true,
@@ -864,11 +869,32 @@ function createOutlineGlobal(cwd: string): CodemodeTool {
 			if (typeof pathArg !== "string") {
 				throw new Error("outline() expects a string path");
 			}
-			return outlinePath(pathArg, cwd, {
-				maxFiles: typeof opts?.maxFiles === "number" ? opts.maxFiles : undefined,
-				maxDepth: typeof opts?.maxDepth === "number" ? opts.maxDepth : undefined,
-				maxSymbolsPerFile: typeof opts?.maxSymbolsPerFile === "number" ? opts.maxSymbolsPerFile : undefined,
-			});
+			const record: CodemodeNestedCall = {
+				id: `${toolCallId}/outline-${calls.length + 1}`,
+				name: "outline",
+				args: JSON.stringify(pathArg),
+				status: "running",
+			};
+			calls.push(record);
+			publish();
+			const startedAt = performance.now();
+			try {
+				const res = outlinePath(pathArg, cwd, {
+					maxFiles: typeof opts?.maxFiles === "number" ? opts.maxFiles : undefined,
+					maxDepth: typeof opts?.maxDepth === "number" ? opts.maxDepth : undefined,
+					maxSymbolsPerFile: typeof opts?.maxSymbolsPerFile === "number" ? opts.maxSymbolsPerFile : undefined,
+				});
+				record.durationMs = performance.now() - startedAt;
+				record.status = "ok";
+				publish();
+				return res;
+			} catch (err) {
+				record.durationMs = performance.now() - startedAt;
+				record.status = "error";
+				record.error = err instanceof Error ? err.message : String(err);
+				publish();
+				throw err;
+			}
 		},
 	};
 }

@@ -126,4 +126,48 @@ describe("ask_questions quiz mode", () => {
 		expect(finalRes.answers[0].selected).toEqual(["Opt A"]);
 		expect(finalRes.answers[1].skipped).toBe(true);
 	});
+
+	it("toggles all 5 checkboxes with Enter in multi-select mode without prematurely advancing", async () => {
+		initTheme("dark", false);
+		const req = normalizeAskQuestionsRequest({
+			title: "Features",
+			questions: [
+				{
+					q: "Pick features",
+					options: ["Opt1", "Opt2", "Opt3", "Opt4", "Opt5"],
+					multi: true,
+				},
+				{
+					q: "Confirm?",
+					options: ["Yes", "No"],
+					multi: false,
+				},
+			],
+		});
+		let finalRes: any;
+		const fakeTui = { requestRender: () => {} } as any;
+		const dialog = new QuizDialogComponent(fakeTui, req, (res) => {
+			finalRes = res;
+		});
+
+		// Press Enter on Opt1, Down + Enter on Opt2..Opt5 — must stay on Q1!
+		for (let i = 0; i < 5; i++) {
+			dialog.handleInput("\r");
+			if (i < 4) dialog.handleInput("\x1b[B");
+		}
+		expect(finalRes).toBeUndefined();
+		const { stripAnsi } = await import("../src/utils/ansi.js");
+		const q1Rendered = stripAnsi(dialog.render(100).join("\n"));
+		expect(q1Rendered).toContain("1/2 (1/2 answered)");
+		expect(q1Rendered).toContain("[x] 1. Opt1");
+		expect(q1Rendered).toContain("[x] 5. Opt5");
+
+		// Now advance via Right arrow, pick Yes on Q2, and submit
+		dialog.handleInput("\x1b[C");
+		dialog.handleInput("1");
+		dialog.handleInput("\r");
+		expect(finalRes).toBeDefined();
+		expect(finalRes.answers[0].selected).toEqual(["Opt1", "Opt2", "Opt3", "Opt4", "Opt5"]);
+		expect(finalRes.answers[1].selected).toEqual(["Yes"]);
+	});
 });

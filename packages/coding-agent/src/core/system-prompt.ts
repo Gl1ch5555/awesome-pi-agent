@@ -124,13 +124,13 @@ function buildRules(
 	}
 	if (selectedTools.includes("codemode")) {
 		addRule(
-			"PREFER `codemode` BY DEFAULT whenever a task needs 2+ read, grep, find, ls, web, or bash/powershell steps, output filtering, or multi-step logic: batch them in a single `codemode` script (`Promise.allSettled` / `outline()`) instead of sequential direct tool calls. Reserve direct `read`/`grep`/`find`/`bash` for a single isolated lookup, and use direct `edit`/`write` for large file writes so scripts stay under ~80 lines.",
+			"PREFER `codemode` BY DEFAULT whenever a task needs 2+ read, grep, find, ls, web, or bash/powershell steps, output filtering, or multi-step logic: batch them in a single `codemode` script (`Promise.allSettled` / `outline()`). When exploring a directory or inspecting unfamiliar files (>30 lines), call `await outline(path)` inside `codemode` FIRST to map symbols and line numbers before reading slices. Reserve direct `read`/`grep`/`find`/`bash` for a single isolated lookup, and use direct `edit`/`write` for large file writes so scripts stay under ~80 lines.",
 		);
 	}
 	const labeledTools = ["bash", "powershell", "codemode", "grep", "find", "ls", "web_search", "web_fetch"];
 	if (selectedTools.some((name) => labeledTools.includes(name))) {
 		addRule(
-			"ALWAYS pass a concise human-readable `label` (3-7 words in the user's language, e.g. 'Find large files on C:' or 'Ищу крупные файлы на диске C') as the FIRST argument of bash, powershell, codemode, grep, find, ls, web_search, and web_fetch. The UI hides raw commands behind this label; it is stripped from conversation history.",
+			"ALWAYS pass a concise human-readable `label` (3-7 words in the user's language, e.g. 'Find large files on C:' or 'Ищу крупные файлы на диске C') as the FIRST argument of bash, powershell, codemode, grep, find, ls, web_search, and web_fetch — including on every follow-up call. The UI hides raw commands behind this label; it is stripped from conversation history.",
 		);
 	}
 	for (const rule of promptGuidelines) addRule(rule);
