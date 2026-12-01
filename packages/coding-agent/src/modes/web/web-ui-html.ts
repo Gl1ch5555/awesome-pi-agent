@@ -312,6 +312,32 @@ const QUIZ_MODAL_SNIPPET = `
 const UI_POLISH_AND_PROJECTS_SNIPPET = `
 <style>
 /* Visual polish fixes from 4-quadrant UI audit */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(140, 140, 154, 0.28) transparent;
+}
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(140, 140, 154, 0.28);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(140, 140, 154, 0.48);
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
 header .min-w-0 { min-width: 0; overflow: hidden; }
 header .min-w-0 > span,
 header .min-w-0 > div {
@@ -335,17 +361,61 @@ main pre code {
   display: block;
   line-height: 1.5;
 }
-/* Composer bottom toolbar alignment */
+/* Composer bottom toolbar alignment & centered send/stop icon */
 form button[aria-label="Прикрепить или команда"],
 form button[aria-label="Прикрепить или команда"] ~ button,
 textarea ~ div button {
   min-height: 28px;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   vertical-align: middle;
+}
+button[aria-label="Отправить"],
+button[aria-label="Остановить"] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 0 !important;
+  line-height: 1 !important;
+}
+button[aria-label="Отправить"] svg,
+button[aria-label="Остановить"] svg {
+  display: block;
+  flex-shrink: 0;
 }
 textarea ~ div {
   align-items: center !important;
+}
+/* Sidebar scrollbar breathing room & cohesive action buttons */
+aside .overflow-y-auto,
+[role="dialog"] .overflow-y-auto {
+  padding-right: 6px !important;
+}
+.pi-new-sess-row {
+  padding: 0 8px 8px;
+}
+.pi-new-sess-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--pi-text, #f4f4f5);
+  background: var(--pi-surface-hover, rgba(255,255,255,0.06));
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.12));
+  cursor: pointer;
+  transition: background 120ms, border-color 120ms;
+}
+.pi-new-sess-btn:hover {
+  border-color: var(--pi-accent, #a78bfa);
+  background: var(--pi-surface-hover, rgba(255,255,255,0.1));
 }
 /* Mute 'off' thinking button so it doesn't look like an active blue link */
 button[data-pi-thinking-off="1"] {
@@ -363,7 +433,7 @@ button[data-pi-thinking-off="1"] {
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 11px;
   font-weight: 500;
   color: var(--pi-muted, #a1a1aa);
@@ -391,14 +461,14 @@ button[data-pi-thinking-off="1"] {
 #pi-project-backdrop.open { display: flex; }
 #pi-project-card {
   width: 100%;
-  max-width: 520px;
-  max-height: 85vh;
+  max-width: 540px;
+  max-height: 86vh;
   display: flex;
   flex-direction: column;
   background: var(--pi-surface, #18181b);
   color: var(--pi-text, #f4f4f5);
   border: 1px solid var(--pi-border, rgba(255,255,255,0.12));
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
   box-shadow: 0 20px 50px rgba(0,0,0,0.5);
 }
@@ -406,7 +476,7 @@ button[data-pi-thinking-off="1"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
+  padding: 13px 16px;
   border-bottom: 1px solid var(--pi-border, rgba(255,255,255,0.1));
   font-size: 14px;
   font-weight: 600;
@@ -416,13 +486,57 @@ button[data-pi-thinking-off="1"] {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  overflow: hidden;
+  overflow-y: auto;
 }
 .pi-proj-row {
   display: flex;
   gap: 8px;
   align-items: center;
+  flex-wrap: wrap;
 }
+.pi-proj-explorer-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--pi-accent, #a78bfa);
+  color: #111113;
+  border: 0;
+  transition: opacity 120ms;
+}
+.pi-proj-explorer-btn:hover { opacity: 0.9; }
+.pi-proj-explorer-btn:disabled { opacity: 0.55; cursor: wait; }
+.pi-proj-crumbs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(0,0,0,0.22);
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.1));
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.pi-proj-crumb {
+  background: transparent;
+  border: 0;
+  color: var(--pi-muted, #a1a1aa);
+  cursor: pointer;
+  padding: 2px 5px;
+  border-radius: 5px;
+}
+.pi-proj-crumb:hover, .pi-proj-crumb.active {
+  color: var(--pi-text, #f4f4f5);
+  background: var(--pi-surface-hover, rgba(255,255,255,0.08));
+}
+.pi-proj-sep { color: var(--pi-muted, #71717a); font-size: 11px; user-select: none; }
 .pi-proj-input {
   flex: 1;
   min-width: 0;
@@ -430,22 +544,24 @@ button[data-pi-thinking-off="1"] {
   color: var(--pi-text, #f4f4f5);
   border: 1px solid var(--pi-border, rgba(255,255,255,0.14));
   border-radius: 7px;
-  padding: 8px 10px;
-  font-size: 12.5px;
+  padding: 7px 10px;
+  font-size: 12px;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   outline: none;
 }
 .pi-proj-input:focus { border-color: var(--pi-accent, #a78bfa); }
 .pi-proj-btn {
-  padding: 7px 12px;
+  padding: 6px 11px;
   border-radius: 7px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid var(--pi-border, rgba(255,255,255,0.14));
   background: transparent;
   color: var(--pi-text, #f4f4f5);
+  white-space: nowrap;
 }
+.pi-proj-btn:hover { background: var(--pi-surface-hover, rgba(255,255,255,0.06)); }
 .pi-proj-btn.primary {
   background: var(--pi-accent, #a78bfa);
   color: #111113;
@@ -453,11 +569,12 @@ button[data-pi-thinking-off="1"] {
   font-weight: 600;
 }
 .pi-proj-dirs {
-  max-height: 240px;
+  max-height: 220px;
   overflow-y: auto;
   border: 1px solid var(--pi-border, rgba(255,255,255,0.1));
   border-radius: 8px;
   background: rgba(0,0,0,0.18);
+  padding-right: 2px;
 }
 .pi-proj-dir-item {
   width: 100%;
@@ -473,33 +590,37 @@ button[data-pi-thinking-off="1"] {
   cursor: pointer;
   text-align: left;
 }
+.pi-proj-dir-item:last-child { border-bottom: 0; }
 .pi-proj-dir-item:hover { background: var(--pi-surface-hover, rgba(255,255,255,0.06)); }
 .pi-proj-err { font-size: 12px; color: #f87171; min-height: 16px; }
 </style>
 <div id="pi-project-backdrop" role="dialog" aria-modal="true" aria-label="Добавить проект">
   <div id="pi-project-card">
     <div class="pi-proj-head">
-      <span>Добавить проект</span>
+      <span>Открыть папку проекта</span>
       <button type="button" id="pi-proj-close" class="pi-proj-btn" style="padding:3px 8px;">✕</button>
     </div>
     <div class="pi-proj-body">
-      <div class="pi-proj-row">
-        <input id="pi-proj-path" class="pi-proj-input" type="text" placeholder="/path/to/project" />
-        <button type="button" id="pi-proj-open" class="pi-proj-btn primary">Открыть</button>
+      <button type="button" id="pi-proj-explorer" class="pi-proj-explorer-btn">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+        <span>Выбрать через проводник</span>
+      </button>
+      <div id="pi-proj-quick" class="pi-proj-row" style="gap:6px;"></div>
+      <div id="pi-proj-crumbs" class="pi-proj-crumbs"></div>
+      <div id="pi-proj-dirs" class="pi-proj-dirs"></div>
+      <div class="pi-proj-row" style="justify-content:space-between;">
+        <button type="button" id="pi-proj-toggle-manual" class="pi-proj-btn" style="font-size:11.5px;color:var(--pi-muted,#a1a1aa);">Ввести путь вручную</button>
+        <button type="button" id="pi-proj-open" class="pi-proj-btn primary">Открыть эту папку</button>
       </div>
-      <div class="pi-proj-row" style="justify-content:space-between;font-size:12px;color:var(--pi-muted,#a1a1aa);">
-        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+      <div id="pi-proj-manual-box" style="display:none;flex-direction:column;gap:8px;padding-top:4px;border-top:1px solid var(--pi-border,rgba(255,255,255,0.08));">
+        <div class="pi-proj-row">
+          <input id="pi-proj-path" class="pi-proj-input" type="text" placeholder="/path/to/project" />
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:12px;color:var(--pi-muted,#a1a1aa);">
           <input id="pi-proj-create" type="checkbox" />
           <span>Создать папку, если не существует</span>
         </label>
-        <div style="display:flex;gap:6px;">
-          <button type="button" id="pi-proj-up" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">.. Вверх</button>
-          <button type="button" id="pi-proj-home" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">Home</button>
-          <button type="button" id="pi-proj-storage" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;display:none;">Память</button>
-          <button type="button" id="pi-proj-android" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;display:none;">Проводник</button>
-        </div>
       </div>
-      <div id="pi-proj-dirs" class="pi-proj-dirs"></div>
       <div id="pi-proj-err" class="pi-proj-err"></div>
     </div>
   </div>
@@ -508,23 +629,102 @@ button[data-pi-thinking-off="1"] {
 (() => {
   const backdrop = document.getElementById('pi-project-backdrop');
   const pathInput = document.getElementById('pi-proj-path');
+  const crumbsEl = document.getElementById('pi-proj-crumbs');
+  const quickEl = document.getElementById('pi-proj-quick');
   const dirsEl = document.getElementById('pi-proj-dirs');
   const errEl = document.getElementById('pi-proj-err');
   const createCb = document.getElementById('pi-proj-create');
-  const storageBtn = document.getElementById('pi-proj-storage');
-  const androidBtn = document.getElementById('pi-proj-android');
-  if (androidBtn && window.PiAndroidBridge && typeof window.PiAndroidBridge.pickFolder === 'function') {
-    androidBtn.style.display = '';
-    androidBtn.addEventListener('click', () => window.PiAndroidBridge.pickFolder());
-  }
+  const explorerBtn = document.getElementById('pi-proj-explorer');
+  const manualBox = document.getElementById('pi-proj-manual-box');
+  const toggleManualBtn = document.getElementById('pi-proj-toggle-manual');
+
+  const FOLDER_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:var(--pi-accent,#a78bfa)"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>';
+
   window.__onAndroidFolderPicked = (pickedPath) => {
     if (!pickedPath) return;
     pathInput.value = pickedPath;
-    void submitProject();
+    void submitProject(pickedPath);
   };
+  window.__onDesktopFolderPicked = (pickedPath) => {
+    if (!pickedPath) return;
+    pathInput.value = pickedPath;
+    void submitProject(pickedPath);
+  };
+
+  async function pickViaExplorer() {
+    errEl.textContent = '';
+    if (window.PiAndroidBridge && typeof window.PiAndroidBridge.pickFolder === 'function') {
+      window.PiAndroidBridge.pickFolder();
+      return;
+    }
+    if (window.chrome && window.chrome.webview && typeof window.chrome.webview.postMessage === 'function') {
+      window.chrome.webview.postMessage('pickFolder');
+      return;
+    }
+    if (!explorerBtn) return;
+    explorerBtn.disabled = true;
+    try {
+      const r = await fetch('/api/pick-folder', { method: 'POST' });
+      const data = await r.json();
+      if (data.path) {
+        pathInput.value = data.path;
+        await submitProject(data.path);
+      } else if (data.unsupported) {
+        errEl.textContent = 'Системный проводник недоступен в этом окружении — выберите папку в списке ниже.';
+      }
+    } catch (e) {
+      errEl.textContent = String(e);
+    } finally {
+      explorerBtn.disabled = false;
+    }
+  }
+
+  explorerBtn?.addEventListener('click', () => void pickViaExplorer());
+  toggleManualBtn?.addEventListener('click', () => {
+    const open = manualBox.style.display === 'flex';
+    manualBox.style.display = open ? 'none' : 'flex';
+    if (!open) setTimeout(() => pathInput.focus(), 40);
+  });
+
+  let currentDir = '';
   let parentDir = null;
-  let homeDir = '';
-  let storageDir = '';
+
+  function renderCrumbs(fullPath) {
+    crumbsEl.innerHTML = '';
+    if (!fullPath) return;
+    const BS = String.fromCharCode(92);
+    const isWin = /^[A-Za-z]:/.test(fullPath);
+    const parts = fullPath.split(new RegExp('[/' + BS + BS + ']+')).filter(Boolean);
+    if (!isWin) {
+      const rootBtn = document.createElement('button');
+      rootBtn.type = 'button';
+      rootBtn.className = 'pi-proj-crumb' + (parts.length === 0 ? ' active' : '');
+      rootBtn.textContent = '/';
+      rootBtn.addEventListener('click', () => void loadDirs('/'));
+      crumbsEl.appendChild(rootBtn);
+    }
+    let acc = '';
+    parts.forEach((part, idx) => {
+      if (idx > 0 || !isWin) {
+        const sep = document.createElement('span');
+        sep.className = 'pi-proj-sep';
+        sep.textContent = isWin ? BS : '/';
+        if (idx > 0) crumbsEl.appendChild(sep);
+      }
+      if (isWin && idx === 0) acc = part + BS;
+      else if (isWin) {
+        while (acc.endsWith(BS)) acc = acc.slice(0, -1);
+        acc = acc + BS + part;
+      } else acc = acc + '/' + part;
+      const target = acc;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pi-proj-crumb' + (idx === parts.length - 1 ? ' active' : '');
+      btn.textContent = part;
+      btn.addEventListener('click', () => void loadDirs(target));
+      crumbsEl.appendChild(btn);
+    });
+  }
 
   async function loadDirs(targetPath) {
     errEl.textContent = '';
@@ -532,18 +732,41 @@ button[data-pi-thinking-off="1"] {
       const q = targetPath ? ('?path=' + encodeURIComponent(targetPath)) : '';
       const r = await fetch('/api/browse-dirs' + q);
       const data = await r.json();
-      pathInput.value = data.current || '';
+      currentDir = data.current || '';
+      pathInput.value = currentDir;
       parentDir = data.parent || null;
-      homeDir = data.home || '';
-      storageDir = data.storage || '';
-      if (storageBtn) storageBtn.style.display = storageDir ? '' : 'none';
+      renderCrumbs(currentDir);
+
+      quickEl.innerHTML = '';
+      if (parentDir) {
+        const upBtn = document.createElement('button');
+        upBtn.type = 'button';
+        upBtn.className = 'pi-proj-btn';
+        upBtn.style.cssText = 'padding:4px 8px;font-size:11.5px;';
+        upBtn.textContent = '.. Вверх';
+        upBtn.addEventListener('click', () => void loadDirs(parentDir));
+        quickEl.appendChild(upBtn);
+      }
+      for (const qp of (data.quickPaths || [])) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'pi-proj-btn';
+        b.style.cssText = 'padding:4px 8px;font-size:11.5px;';
+        b.textContent = qp.label;
+        b.addEventListener('click', () => void loadDirs(qp.path));
+        quickEl.appendChild(b);
+      }
+
       dirsEl.innerHTML = '';
       for (const d of (data.dirs || [])) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'pi-proj-dir-item';
-        btn.textContent = d.name;
-        btn.addEventListener('click', () => loadDirs(d.path));
+        btn.innerHTML = FOLDER_ICON;
+        const nameSpan = document.createElement('span');
+        nameSpan.textContent = d.name;
+        btn.appendChild(nameSpan);
+        btn.addEventListener('click', () => void loadDirs(d.path));
         dirsEl.appendChild(btn);
       }
       if ((data.dirs || []).length === 0) {
@@ -559,16 +782,16 @@ button[data-pi-thinking-off="1"] {
 
   function openProjectModal() {
     backdrop.classList.add('open');
+    manualBox.style.display = 'none';
     void loadDirs('');
-    setTimeout(() => pathInput.focus(), 50);
   }
 
   function closeProjectModal() {
     backdrop.classList.remove('open');
   }
 
-  async function submitProject() {
-    const p = pathInput.value.trim();
+  async function submitProject(overridePath) {
+    const p = (overridePath || pathInput.value || currentDir).trim();
     if (!p) return;
     errEl.textContent = '';
     try {
@@ -591,9 +814,6 @@ button[data-pi-thinking-off="1"] {
 
   document.getElementById('pi-proj-close')?.addEventListener('click', closeProjectModal);
   backdrop?.addEventListener('click', (e) => { if (e.target === backdrop) closeProjectModal(); });
-  document.getElementById('pi-proj-up')?.addEventListener('click', () => { if (parentDir) void loadDirs(parentDir); });
-  document.getElementById('pi-proj-home')?.addEventListener('click', () => { if (homeDir) void loadDirs(homeDir); });
-  storageBtn?.addEventListener('click', () => { if (storageDir) void loadDirs(storageDir); });
   document.getElementById('pi-proj-open')?.addEventListener('click', () => void submitProject());
   pathInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); void submitProject(); }
@@ -607,7 +827,25 @@ button[data-pi-thinking-off="1"] {
       if (t === 'off') btn.setAttribute('data-pi-thinking-off', '1');
       else if (btn.hasAttribute('data-pi-thinking-off')) btn.removeAttribute('data-pi-thinking-off');
     });
-    // 2. Inject '+ Папка' button next to 'Проекты' label in sidebar (desktop + mobile)
+    // 2. Replace ambiguous '+' icon in sidebar header with a clear 'Новая сессия' button row
+    document.querySelectorAll('button[title="Новая сессия"]').forEach((origBtn) => {
+      if (origBtn.hasAttribute('data-pi-labeled')) return;
+      origBtn.setAttribute('data-pi-labeled', '1');
+      origBtn.style.display = 'none';
+      const headerRow = origBtn.closest('.flex.items-center.justify-between') || origBtn.parentElement?.parentElement;
+      if (!headerRow || !headerRow.parentElement) return;
+      if (headerRow.parentElement.querySelector('.pi-new-sess-row')) return;
+      const row = document.createElement('div');
+      row.className = 'pi-new-sess-row';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'pi-new-sess-btn';
+      btn.innerHTML = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg><span>Новая сессия</span>';
+      btn.addEventListener('click', () => origBtn.click());
+      row.appendChild(btn);
+      headerRow.insertAdjacentElement('afterend', row);
+    });
+    // 3. Inject '+ Папка' button next to 'Проекты' label in sidebar (desktop + mobile)
     document.querySelectorAll('span').forEach((projHeader) => {
       if (projHeader.childNodes.length <= 2 && projHeader.textContent && projHeader.textContent.trim() === 'Проекты') {
         const parent = projHeader.parentElement;
@@ -631,5 +869,5 @@ button[data-pi-thinking-off="1"] {
 `;
 
 export function renderWebUiHtml(): string {
-	return WEB_UI_HTML.replace("</body>", `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}</body>`);
+	return WEB_UI_HTML.replace("</body>", () => `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}</body>`);
 }

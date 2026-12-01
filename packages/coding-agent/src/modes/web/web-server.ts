@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -865,13 +866,42 @@ export class PiWebServer {
 							}
 						}) ?? null
 					: null;
+			const quickPaths: Array<{ label: string; path: string }> = [{ label: "Home", path: home }];
+			for (const [label, candidate] of [
+				["Рабочий стол", join(home, "Desktop")],
+				["Документы", join(home, "Documents")],
+			] as const) {
+				try {
+					if (existsSync(candidate)) quickPaths.push({ label, path: candidate });
+				} catch {
+					// ignore
+				}
+			}
+			if (storage) quickPaths.push({ label: "Память", path: storage });
+			if (process.platform === "win32") {
+				for (const letter of "CDEFGHIJKLMNOPQRSTUVWXYZ") {
+					const drive = `${letter}:\\`;
+					try {
+						if (existsSync(drive)) quickPaths.push({ label: `${letter}:`, path: drive });
+					} catch {
+						// ignore
+					}
+				}
+			}
 			this.sendJson(res, 200, {
 				current,
 				parent: parent !== current ? parent : null,
 				home,
 				storage,
+				quickPaths,
 				dirs,
 			});
+			return;
+		}
+
+		if (req.method === "POST" && pathname === "/api/pick-folder") {
+			const result = await pickNativeFolder();
+			this.sendJson(res, 200, result);
 			return;
 		}
 
@@ -1327,4 +1357,59 @@ export class PiWebServer {
 		res.writeHead(404);
 		res.end("Not found");
 	}
+}
+
+function runExecFile(cmd: string, args: string[], timeoutMs = 120_000): Promise<{ code: number; stdout: string }> {
+	return new Promise((resolvePromise) => {
+		execFile(cmd, args, { timeout: timeoutMs, windowsHide: false }, (err, stdout) => {
+			if (err) {
+				const code = typeof (err as { code?: unknown }).code === "number" ? ((err as { code: number }).code) : 1;
+				resolvePromise({ code, stdout: (stdout || "").trim() });
+				return;
+			}
+			resolvePromise({ code: 0, stdout: (stdout || "").trim() });
+		});
+	});
+}
+
+async function pickNativeFolder(): Promise<{ path?: string; cancelled?: boolean; unsupported?: boolean }> {
+	if (process.platform === "win32") {
+		const psScript = [
+			"Add-Type -AssemblyName System.Windows.Forms | Out-Null",
+			"$dlg = New-Object System.Windows.Forms.FolderBrowserDialog",
+			"$dlg.Description = 'Выберите папку проекта'",
+			"$dlg.UseDescriptionForTitle = $true",
+			"$dlg.ShowNewFolderButton = $true",
+			"$res = $dlg.ShowDialog()",
+			"if ($res -eq [System.Windows.Forms.DialogResult]::OK -and $dlg.SelectedPath) { [Console]::Out.Write($dlg.SelectedPath) }",
+		].join("; ");
+		const encoded = Buffer.from(psScript, "utf16le").toString("base64");
+		const { code, stdout } = await runExecFile("powershell.exe", [
+			"-NoProfile",
+			"-STA",
+			"-EncodedCommand",
+			encoded,
+		]);
+		if (stdout) return { path: stdout };
+		return code === 0 ? { cancelled: true } : { unsupported: true };
+	}
+	if (process.platform === "darwin") {
+		const { code, stdout } = await runExecFile("osascript", [
+			"-e",
+			'POSIX path of (choose folder with prompt "Выберите папку проекта")',
+		]);
+		if (stdout) return { path: stdout.replace(/\/+$/, "") || "/" };
+		return code === 1 ? { cancelled: true } : { unsupported: true };
+	}
+	if (process.platform === "linux" && !process.env.TERMUX_VERSION && (process.env.DISPLAY || process.env.WAYLAND_DISPLAY)) {
+		for (const [cmd, args] of [
+			["zenity", ["--file-selection", "--directory", "--title=Выберите папку проекта"]],
+			["kdialog", ["--getexistingdirectory", homedir()]],
+		] as const) {
+			const { code, stdout } = await runExecFile(cmd, [...args]);
+			if (stdout) return { path: stdout };
+			if (code === 1) return { cancelled: true };
+		}
+	}
+	return { unsupported: true };
 }

@@ -129,6 +129,36 @@ public sealed class MainForm : Form
         core.Settings.AreDefaultContextMenusEnabled = true;
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.AreDevToolsEnabled = true;
+        core.Settings.IsWebMessageEnabled = true;
+
+        _ = core.AddScriptToExecuteOnDocumentCreatedAsync("window.__piDesktopApp = true;");
+
+        core.WebMessageReceived += (_, args) =>
+        {
+            string? msg = null;
+            try { msg = args.TryGetWebMessageAsString(); } catch { /* ignore */ }
+            if (msg == "pickFolder")
+            {
+                BeginInvoke(async () =>
+                {
+                    using var dlg = new FolderBrowserDialog
+                    {
+                        Description = "Выберите папку проекта",
+                        UseDescriptionForTitle = true,
+                        ShowNewFolderButton = true,
+                        InitialDirectory = Directory.Exists(_workingDir)
+                            ? _workingDir
+                            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                    };
+                    if (dlg.ShowDialog(this) == DialogResult.OK && !string.IsNullOrWhiteSpace(dlg.SelectedPath))
+                    {
+                        var jsonPath = System.Text.Json.JsonSerializer.Serialize(dlg.SelectedPath);
+                        await _webView.CoreWebView2.ExecuteScriptAsync(
+                            $"window.__onDesktopFolderPicked && window.__onDesktopFolderPicked({jsonPath});");
+                    }
+                });
+            }
+        };
 
         core.PermissionRequested += (_, args) =>
         {
