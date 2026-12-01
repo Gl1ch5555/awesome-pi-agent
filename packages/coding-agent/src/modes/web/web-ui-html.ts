@@ -496,6 +496,7 @@ button[data-pi-thinking-off="1"] {
           <button type="button" id="pi-proj-up" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">.. Вверх</button>
           <button type="button" id="pi-proj-home" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">Home</button>
           <button type="button" id="pi-proj-storage" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;display:none;">Память</button>
+          <button type="button" id="pi-proj-android" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;display:none;">Проводник</button>
         </div>
       </div>
       <div id="pi-proj-dirs" class="pi-proj-dirs"></div>
@@ -511,6 +512,16 @@ button[data-pi-thinking-off="1"] {
   const errEl = document.getElementById('pi-proj-err');
   const createCb = document.getElementById('pi-proj-create');
   const storageBtn = document.getElementById('pi-proj-storage');
+  const androidBtn = document.getElementById('pi-proj-android');
+  if (androidBtn && window.PiAndroidBridge && typeof window.PiAndroidBridge.pickFolder === 'function') {
+    androidBtn.style.display = '';
+    androidBtn.addEventListener('click', () => window.PiAndroidBridge.pickFolder());
+  }
+  window.__onAndroidFolderPicked = (pickedPath) => {
+    if (!pickedPath) return;
+    pathInput.value = pickedPath;
+    void submitProject();
+  };
   let parentDir = null;
   let homeDir = '';
   let storageDir = '';

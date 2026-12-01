@@ -17,11 +17,13 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -36,6 +38,7 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.Executors
@@ -57,12 +60,13 @@ class MainActivity : Activity() {
         private const val REQ_TERMUX_PERMISSION = 1001
         private const val REQ_FILE_CHOOSER = 1002
         private const val REQ_AUDIO_PERMISSION = 1003
+        private const val REQ_FOLDER_PICKER = 1004
 
         private const val SETUP_CMD =
             "mkdir -p ~/.termux && grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties && termux-reload-settings"
 
         private const val ONE_TAP_LAUNCH_CMD =
-            "export PATH=\"\$PREFIX/bin:\$HOME/.local/bin:\$PATH\"; mkdir -p ~/.termux ~/.pi-awesome/logs; grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties; command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings || true; command -v node >/dev/null 2>&1 || { pkg update -y && pkg install -y nodejs curl tar; }; command -v pi-awesome >/dev/null 2>&1 || [ -x \"\$PREFIX/bin/pi-awesome\" ] || curl -fsSL https://raw.githubusercontent.com/Gl1ch5555/awesome-pi-agent/main/install.sh | bash; PI_BIN=\"\$(command -v pi-awesome 2>/dev/null || echo \"\$PREFIX/bin/pi-awesome\")\"; curl -fsS http://127.0.0.1:$WEB_PORT/api/state >/dev/null 2>&1 || nohup \"\$PI_BIN\" --web-only --web-port $WEB_PORT >> ~/.pi-awesome/logs/web.log 2>&1 </dev/null & echo 'Pi Awesome запущен! Вернитесь в приложение Pi Awesome.'"
+            "export PATH=\"\$PREFIX/bin:\$HOME/.local/bin:\$PATH\"; mkdir -p ~/.termux ~/.pi-awesome/logs; grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties; command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings || true; [ -d \"\$HOME/storage\" ] || { command -v termux-setup-storage >/dev/null 2>&1 && termux-setup-storage </dev/null >/dev/null 2>&1 || true; }; command -v node >/dev/null 2>&1 || { pkg update -y && pkg install -y nodejs curl tar; }; command -v pi-awesome >/dev/null 2>&1 || [ -x \"\$PREFIX/bin/pi-awesome\" ] || curl -fsSL https://raw.githubusercontent.com/Gl1ch5555/awesome-pi-agent/main/install.sh | bash; PI_BIN=\"\$(command -v pi-awesome 2>/dev/null || echo \"\$PREFIX/bin/pi-awesome\")\"; curl -fsS http://127.0.0.1:$WEB_PORT/api/state >/dev/null 2>&1 || nohup \"\$PI_BIN\" --web-only --web-port $WEB_PORT >> ~/.pi-awesome/logs/web.log 2>&1 </dev/null & echo 'Pi Awesome запущен! Вернитесь в приложение Pi Awesome.'"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -172,6 +176,7 @@ class MainActivity : Activity() {
                 displayZoomControls = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             }
+            addJavascriptInterface(AndroidBridge(), "PiAndroidBridge")
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val url = request?.url?.toString() ?: return false
@@ -726,6 +731,52 @@ class MainActivity : Activity() {
                 data.data?.let { uris.add(it) }
             }
             callback.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+        } else if (requestCode == REQ_FOLDER_PICKER) {
+            if (resultCode != RESULT_OK || data?.data == null) return
+            val path = convertTreeUriToPath(data.data!!)
+            if (path == null) {
+                Toast.makeText(this, "Выберите папку во внутренней памяти или на SD-карте", Toast.LENGTH_LONG).show()
+                return
+            }
+            val quoted = JSONObject.quote(path)
+            webView.post {
+                webView.evaluateJavascript("window.__onAndroidFolderPicked && window.__onAndroidFolderPicked($quoted);", null)
+            }
+        }
+    }
+
+    private fun convertTreeUriToPath(uri: Uri): String? {
+        return try {
+            val docId = DocumentsContract.getTreeDocumentId(uri) ?: return null
+            val parts = docId.split(":", limit = 2)
+            val volume = parts[0]
+            val rel = parts.getOrNull(1)?.trimStart('/') ?: ""
+            if (volume.equals("primary", ignoreCase = true)) {
+                if (rel.isEmpty()) "/storage/emulated/0" else "/storage/emulated/0/$rel"
+            } else if (volume.isNotEmpty() && !volume.equals("raw", ignoreCase = true)) {
+                if (rel.isEmpty()) "/storage/$volume" else "/storage/$volume/$rel"
+            } else if (volume.equals("raw", ignoreCase = true) && rel.isNotEmpty()) {
+                "/$rel"
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private inner class AndroidBridge {
+        @JavascriptInterface
+        fun pickFolder() {
+            handler.post {
+                try {
+                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQ_FOLDER_PICKER)
+                } catch (_: Exception) {
+                    Toast.makeText(this@MainActivity, "Не удалось открыть проводник", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
     }
 
