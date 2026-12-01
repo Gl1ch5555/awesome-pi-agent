@@ -818,13 +818,6 @@ export async function main(args: string[], options?: MainOptions) {
 	const resolvedPromptTemplatePaths = resolveCliPaths(cwd, parsed.promptTemplates);
 	const resolvedThemePaths = resolveCliPaths(cwd, parsed.themes);
 	let sharedModelRuntime: ModelRuntime | undefined;
-	const servicesCache = new Map<
-		string,
-		{
-			services: Awaited<ReturnType<typeof createAgentSessionServices>>;
-			projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[];
-		}
-	>();
 	const createRuntime: CreateAgentSessionRuntimeFactory = async ({
 		cwd,
 		agentDir,
@@ -833,77 +826,63 @@ export async function main(args: string[], options?: MainOptions) {
 		projectTrustContext,
 	}) => {
 		const isInitialRuntime = sessionStartEvent === undefined;
-		const normalizedCwd = resolvePath(cwd);
-		const cachedEntry = servicesCache.get(normalizedCwd);
-		let projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[];
-		let services: Awaited<ReturnType<typeof createAgentSessionServices>>;
-		if (cachedEntry && !isInitialRuntime) {
-			services = cachedEntry.services;
-			projectTrustDiagnostics = cachedEntry.projectTrustDiagnostics;
-		} else {
-			projectTrustDiagnostics = [];
-			const cachedProjectTrust = projectTrustByCwd.get(cwd);
-			const hasTrustRequiringResources = hasTrustRequiringProjectResources(cwd);
-			const shouldResolveProjectTrust =
-				parsed.projectTrustOverride === undefined && cachedProjectTrust === undefined && hasTrustRequiringResources;
-			const projectTrusted = shouldResolveProjectTrust
-				? false
-				: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
-			const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
-			services = await createAgentSessionServices({
-				cwd,
-				agentDir,
-				settingsManager: runtimeSettingsManager,
-				modelRuntime: sharedModelRuntime,
-				modelRuntimeSignal: AbortSignal.timeout(15_000),
-				extensionFlagValues: parsed.unknownFlags,
-				resourceLoaderReloadOptions: shouldResolveProjectTrust
-					? {
-							resolveProjectTrust: async ({ extensionsResult }) => {
-								const trusted = await resolveProjectTrusted({
-									cwd,
-									trustStore,
-									trustOverride: parsed.projectTrustOverride,
-									defaultProjectTrust: startupSettingsManager.getDefaultProjectTrust(),
-									extensionsResult,
-									projectTrustContext:
-										projectTrustContext ??
-										createProjectTrustContext({
-											cwd,
-											mode: isInitialRuntime ? trustPromptMode : appMode,
-											settingsManager: startupSettingsManager,
-											hasUI: isInitialRuntime && trustPromptMode === "interactive",
-										}),
-									onExtensionError: (message) => projectTrustDiagnostics.push({ type: "warning", message }),
-								});
-								projectTrustByCwd.set(cwd, trusted);
-								return trusted;
-							},
-						}
-					: undefined,
-				resourceLoaderOptions: {
-					additionalExtensionPaths: resolvedExtensionPaths,
-					additionalSkillPaths: resolvedSkillPaths,
-					additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
-					additionalThemePaths: resolvedThemePaths,
-					noExtensions: parsed.noExtensions,
-					disabledBuiltinExtensions: parsed.noMcp ? ["mcp"] : undefined,
-					noSkills: parsed.noSkills,
-					noPromptTemplates: parsed.noPromptTemplates,
-					noThemes: parsed.noThemes,
-					noContextFiles: parsed.noContextFiles,
-					systemPrompt: parsed.systemPrompt,
-					appendSystemPrompt: parsed.appendSystemPrompt,
-					extensionFactories,
-				},
-			});
-			sharedModelRuntime ??= services.modelRuntime;
-			if (servicesCache.size >= 16) {
-				const firstKey = servicesCache.keys().next().value;
-				if (firstKey !== undefined) servicesCache.delete(firstKey);
-			}
-			servicesCache.set(normalizedCwd, { services, projectTrustDiagnostics });
-		}
+		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
+		const cachedProjectTrust = projectTrustByCwd.get(cwd);
+		const hasTrustRequiringResources = hasTrustRequiringProjectResources(cwd);
+		const shouldResolveProjectTrust =
+			parsed.projectTrustOverride === undefined && cachedProjectTrust === undefined && hasTrustRequiringResources;
+		const projectTrusted = shouldResolveProjectTrust
+			? false
+			: (cachedProjectTrust ?? parsed.projectTrustOverride ?? trustStore.get(cwd) ?? !hasTrustRequiringResources);
+		const runtimeSettingsManager = SettingsManager.create(cwd, agentDir, { projectTrusted });
+		const services = await createAgentSessionServices({
+			cwd,
+			agentDir,
+			settingsManager: runtimeSettingsManager,
+			modelRuntime: sharedModelRuntime,
+			modelRuntimeSignal: AbortSignal.timeout(15_000),
+			extensionFlagValues: parsed.unknownFlags,
+			resourceLoaderReloadOptions: shouldResolveProjectTrust
+				? {
+						resolveProjectTrust: async ({ extensionsResult }) => {
+							const trusted = await resolveProjectTrusted({
+								cwd,
+								trustStore,
+								trustOverride: parsed.projectTrustOverride,
+								defaultProjectTrust: startupSettingsManager.getDefaultProjectTrust(),
+								extensionsResult,
+								projectTrustContext:
+									projectTrustContext ??
+									createProjectTrustContext({
+										cwd,
+										mode: isInitialRuntime ? trustPromptMode : appMode,
+										settingsManager: startupSettingsManager,
+										hasUI: isInitialRuntime && trustPromptMode === "interactive",
+									}),
+								onExtensionError: (message) => projectTrustDiagnostics.push({ type: "warning", message }),
+							});
+							projectTrustByCwd.set(cwd, trusted);
+							return trusted;
+						},
+					}
+				: undefined,
+			resourceLoaderOptions: {
+				additionalExtensionPaths: resolvedExtensionPaths,
+				additionalSkillPaths: resolvedSkillPaths,
+				additionalPromptTemplatePaths: resolvedPromptTemplatePaths,
+				additionalThemePaths: resolvedThemePaths,
+				noExtensions: parsed.noExtensions,
+				disabledBuiltinExtensions: parsed.noMcp ? ["mcp"] : undefined,
+				noSkills: parsed.noSkills,
+				noPromptTemplates: parsed.noPromptTemplates,
+				noThemes: parsed.noThemes,
+				noContextFiles: parsed.noContextFiles,
+				systemPrompt: parsed.systemPrompt,
+				appendSystemPrompt: parsed.appendSystemPrompt,
+				extensionFactories,
+			},
+		});
+		sharedModelRuntime ??= services.modelRuntime;
 		const { settingsManager, modelRuntime, resourceLoader } = services;
 		const diagnostics: AgentSessionRuntimeDiagnostic[] = [
 			...projectTrustDiagnostics,
