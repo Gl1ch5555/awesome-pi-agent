@@ -60,6 +60,9 @@ class MainActivity : Activity() {
 
         private const val SETUP_CMD =
             "mkdir -p ~/.termux && grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties && termux-reload-settings"
+
+        private const val ONE_TAP_LAUNCH_CMD =
+            "export PATH=\"\$PREFIX/bin:\$HOME/.local/bin:\$PATH\"; mkdir -p ~/.termux ~/.pi-awesome/logs; grep -q '^allow-external-apps' ~/.termux/termux.properties 2>/dev/null || echo 'allow-external-apps = true' >> ~/.termux/termux.properties; command -v termux-reload-settings >/dev/null 2>&1 && termux-reload-settings || true; command -v node >/dev/null 2>&1 || { pkg update -y && pkg install -y nodejs curl tar; }; command -v pi-awesome >/dev/null 2>&1 || [ -x \"\$PREFIX/bin/pi-awesome\" ] || curl -fsSL https://raw.githubusercontent.com/Gl1ch5555/awesome-pi-agent/main/install.sh | bash; PI_BIN=\"\$(command -v pi-awesome 2>/dev/null || echo \"\$PREFIX/bin/pi-awesome\")\"; curl -fsS http://127.0.0.1:$WEB_PORT/api/state >/dev/null 2>&1 || nohup \"\$PI_BIN\" --web-only --web-port $WEB_PORT >> ~/.pi-awesome/logs/web.log 2>&1 </dev/null & echo 'Pi Awesome запущен! Вернитесь в приложение Pi Awesome.'"
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -390,28 +393,36 @@ class MainActivity : Activity() {
         spinner.visibility = View.VISIBLE
         actionCard.visibility = View.GONE
         statusText.text = "Запуск Pi Awesome..."
-        subText.text = "Проверка Termux..."
+        subText.text = "Проверка локального сервера..."
 
-        if (!isTermuxInstalled()) {
-            showTermuxMissingCard()
-            return
-        }
-
-        if (checkSelfPermission(TERMUX_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
-            if (!permissionRequestedOnce) {
-                permissionRequestedOnce = true
-                statusText.text = "Выдайте доступ к Termux"
-                subText.text = "Разрешите запуск агента в фоне"
-                requestPermissions(arrayOf(TERMUX_PERMISSION), REQ_TERMUX_PERMISSION)
-            } else {
-                showPermissionDeniedCard(
-                    blocked = !shouldShowRequestPermissionRationale(TERMUX_PERMISSION)
-                )
+        executor.execute {
+            if (isDestroyedFlag.get()) return@execute
+            if (isServerHealthy()) {
+                handler.post { loadWebUi() }
+                return@execute
             }
-            return
-        }
 
-        ensureServerRunningAndOpen()
+            handler.post {
+                if (!isTermuxInstalled()) {
+                    showTermuxMissingCard()
+                    return@post
+                }
+
+                if (checkSelfPermission(TERMUX_PERMISSION) == PackageManager.PERMISSION_GRANTED) {
+                    ensureServerRunningAndOpen()
+                    return@post
+                }
+
+                if (!permissionRequestedOnce) {
+                    permissionRequestedOnce = true
+                    statusText.text = "Выдайте доступ к Termux"
+                    subText.text = "Разрешите запуск агента в фоне"
+                    requestPermissions(arrayOf(TERMUX_PERMISSION), REQ_TERMUX_PERMISSION)
+                } else {
+                    showPermissionDeniedCard()
+                }
+            }
+        }
     }
 
     private fun isTermuxInstalled(): Boolean {
@@ -454,35 +465,31 @@ class MainActivity : Activity() {
         actionCard.visibility = View.VISIBLE
     }
 
-    private fun showPermissionDeniedCard(blocked: Boolean) {
+    private fun showPermissionDeniedCard() {
         spinner.visibility = View.GONE
-        statusText.text = "Нужен доступ к Termux"
-        subText.text = "Разрешение RUN_COMMAND"
-        detailText.text = if (blocked) {
-            "Откройте «Настройки прав» → «Дополнительные разрешения» и включите запуск команд Termux."
-        } else {
-            "Выдайте приложению разрешение на запуск Pi Awesome внутри Termux."
-        }
+        statusText.text = "Запуск через Termux"
+        subText.text = "Система не дала авто-доступ (MIUI/Android)"
+        detailText.text = "Нажмите кнопку ниже: команда скопируется автоматически и откроется Termux.\n\nВставьте её в Termux, нажмите Enter и вернитесь в Pi Awesome — всё остальное сделается само."
 
-        if (blocked) {
-            primaryBtn.text = "Настройки прав"
-            primaryBtn.setOnClickListener {
-                awaitingExternalReturn = true
-                openAppSettings()
-            }
-        } else {
-            primaryBtn.text = "Выдать доступ"
-            primaryBtn.setOnClickListener {
-                permissionRequestedOnce = true
-                requestPermissions(arrayOf(TERMUX_PERMISSION), REQ_TERMUX_PERMISSION)
-            }
+        primaryBtn.text = "Скопировать команду и открыть Termux"
+        primaryBtn.setOnClickListener {
+            copyText("Pi Awesome launch", ONE_TAP_LAUNCH_CMD, "Команда скопирована — вставьте в Termux")
+            awaitingExternalReturn = true
+            startHealthPolling(showHintAfterDelay = false)
+            openTermuxApp()
         }
 
         secondaryBtn.visibility = View.VISIBLE
-        secondaryBtn.text = "Повторить"
-        secondaryBtn.setOnClickListener { startBootstrapFlow() }
+        secondaryBtn.text = "Настройки прав"
+        secondaryBtn.setOnClickListener {
+            awaitingExternalReturn = true
+            openAppSettings()
+        }
 
-        tertiaryBtn.visibility = View.GONE
+        tertiaryBtn.visibility = View.VISIBLE
+        tertiaryBtn.text = "Проверить"
+        tertiaryBtn.setOnClickListener { startBootstrapFlow() }
+
         actionCard.visibility = View.VISIBLE
     }
 
@@ -552,8 +559,9 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun startHealthPolling() {
+    private fun startHealthPolling(showHintAfterDelay: Boolean = true) {
         if (isPolling.getAndSet(true)) return
+        bootStartedAtMs = System.currentTimeMillis()
 
         val pollTask = object : Runnable {
             override fun run() {
@@ -568,12 +576,14 @@ class MainActivity : Activity() {
                     val elapsedSec = (System.currentTimeMillis() - bootStartedAtMs) / 1000
                     handler.post {
                         if (!isPolling.get()) return@post
-                        if (elapsedSec >= 3 && elapsedSec < 12) {
-                            subText.text = "Установка или запуск агента (${elapsedSec}с)..."
-                        } else if (elapsedSec >= 12) {
-                            subText.text = "Ожидание ответа Termux (${elapsedSec}с)..."
-                            if (actionCard.visibility != View.VISIBLE) {
-                                showTermuxSetupHintCard()
+                        if (showHintAfterDelay) {
+                            if (elapsedSec >= 3 && elapsedSec < 12) {
+                                subText.text = "Установка или запуск агента (${elapsedSec}с)..."
+                            } else if (elapsedSec >= 12) {
+                                subText.text = "Ожидание ответа Termux (${elapsedSec}с)..."
+                                if (actionCard.visibility != View.VISIBLE) {
+                                    showTermuxSetupHintCard()
+                                }
                             }
                         }
                         handler.postDelayed(this, 500)
@@ -658,10 +668,14 @@ class MainActivity : Activity() {
         webView.loadUrl(WEB_BASE_URL)
     }
 
-    private fun copySetupCommand() {
+    private fun copyText(label: String, text: String, toastMsg: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Termux allow-external-apps", SETUP_CMD))
-        Toast.makeText(this, "Команда скопирована", Toast.LENGTH_SHORT).show()
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, toastMsg, Toast.LENGTH_LONG).show()
+    }
+
+    private fun copySetupCommand() {
+        copyText("Termux allow-external-apps", SETUP_CMD, "Команда скопирована")
     }
 
     private fun openTermuxApp() {
@@ -725,8 +739,7 @@ class MainActivity : Activity() {
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 ensureServerRunningAndOpen()
             } else {
-                val blocked = permissionRequestedOnce && !shouldShowRequestPermissionRationale(TERMUX_PERMISSION)
-                showPermissionDeniedCard(blocked)
+                showPermissionDeniedCard()
             }
         } else if (requestCode == REQ_AUDIO_PERMISSION) {
             val req = pendingWebPermissionRequest
