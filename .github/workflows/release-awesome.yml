@@ -173,6 +173,8 @@ jobs:
             pi-termux-node.tar.gz \
             pi-desktop-windows-x64.zip \
             pi-desktop-windows-arm64.zip \
+            PiAwesomeSetup-x64.exe \
+            PiAwesomeSetup-arm64.exe \
             pi-awesome-android.apk \
             version.json > SHA256SUMS
 
@@ -200,6 +202,8 @@ jobs:
             release-assets/pi-termux-node.tar.gz
             release-assets/pi-desktop-windows-x64.zip
             release-assets/pi-desktop-windows-arm64.zip
+            release-assets/PiAwesomeSetup-x64.exe
+            release-assets/PiAwesomeSetup-arm64.exe
             release-assets/pi-awesome-android.apk
             release-assets/version.json
             release-assets/SHA256SUMS
