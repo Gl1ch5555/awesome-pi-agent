@@ -547,5 +547,21 @@ elif [ "$IS_TERMUX" -eq 1 ]; then
   fi
 fi
 
+if [ "$PLATFORM_OS" = "linux" ] && [ "$IS_TERMUX" -eq 0 ]; then
+  DESKTOP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+  if mkdir -p "$DESKTOP_DIR" 2>/dev/null; then
+    cat > "$DESKTOP_DIR/pi-awesome.desktop" <<EOF
+[Desktop Entry]
+Name=Pi Awesome
+Comment=AI Coding Agent (Web UI)
+Exec=$TARGET_BIN --web-only --open
+Terminal=false
+Type=Application
+Categories=Development;Utility;
+EOF
+    ok "Installed desktop launcher $DESKTOP_DIR/pi-awesome.desktop"
+  fi
+fi
+
 ELAPSED_SEC=$(( $(date +%s) - STARTED_AT ))
-printf "\n${C_OK}${C_BOLD}  Done${C_RESET} ${C_DIM}(${ELAPSED_SEC}s).${C_RESET} ${C_TEXT}Run '${C_BOLD}${CMD_NAME}${C_RESET}${C_TEXT}' to launch.${C_RESET}\n\n"
+printf "\n${C_OK}${C_BOLD}  Done${C_RESET} ${C_DIM}(${ELAPSED_SEC}s).${C_RESET} ${C_TEXT}Run '${C_BOLD}${CMD_NAME}${C_RESET}${C_TEXT}' (or '${C_BOLD}${CMD_NAME} --web-only${C_RESET}${C_TEXT}') to launch.${C_RESET}\n\n"

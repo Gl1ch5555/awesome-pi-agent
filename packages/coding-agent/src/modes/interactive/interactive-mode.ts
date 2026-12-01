@@ -141,7 +141,13 @@ import { getUsageCostBreakdown } from "../../core/usage-totals.ts";
 import { LiveVoiceSession } from "../../core/voice/groq-whisper.ts";
 import { warmupRecorderBackendAsync } from "../../core/voice/voice-recorder.ts";
 import { addMcpServerConfig } from "../../extensions/mcp/config.ts";
+import {
+	addPinnedProject,
+	findLiveWebInstanceBySession,
+	type LiveWebInstanceInfo,
+} from "../../core/live-instance-registry.ts";
 import { PiWebServer } from "../web/web-server.ts";
+import { LiveWebBridge } from "./live-web-bridge.ts";
 import { getChangelogPath, getNewEntries, normalizeChangelogLinks, parseChangelog } from "../../utils/changelog.ts";
 import { copyToClipboard, readClipboardFilePaths, readClipboardText } from "../../utils/clipboard.ts";
 import { extensionForImageMimeType, findLatestScreenshot, readClipboardImage } from "../../utils/clipboard-image.ts";
@@ -530,6 +536,7 @@ export class InteractiveMode {
 	private activeVoiceSession: LiveVoiceSession | undefined = undefined;
 	private voiceIndicator: VoiceIndicatorComponent | undefined = undefined;
 	private webServer: PiWebServer | undefined = undefined;
+	private liveWebBridge: LiveWebBridge | undefined = undefined;
 	private activeStatusIndicator: StatusIndicator | undefined = undefined;
 	private activeWorkingIndicatorEmbedded = false;
 	private readonly idleStatus = new IdleStatus();
@@ -1255,6 +1262,15 @@ export class InteractiveMode {
 
 		// Render initial messages AFTER showing loaded resources
 		this.renderInitialMessages();
+
+		// If this session is currently open in a live Web UI / Desktop instance, attach to it instead of diverging
+		const liveInstance = findLiveWebInstanceBySession(
+			this.session.sessionFile,
+			this.settingsManager.getAgentDir(),
+		);
+		if (liveInstance) {
+			await this.attachToLiveWebInstance(liveInstance);
+		}
 
 		// Set up theme file watcher
 		onThemeChange(() => {
@@ -3395,7 +3411,9 @@ export class InteractiveMode {
 		// Set up handlers on defaultEditor - they use this.editor for text access
 		// so they work correctly regardless of which editor is active
 		this.defaultEditor.onEscape = () => {
-			if (this.session.isStreaming) {
+			if (this.liveWebBridge?.isAttached() && this.liveWebBridge.isRemoteStreaming) {
+				void this.liveWebBridge.abort();
+			} else if (this.session.isStreaming) {
 				this.restoreQueuedMessagesToEditor({ abort: true });
 			} else if (this.session.isBashRunning) {
 				this.session.abortBash();
@@ -3790,6 +3808,17 @@ export class InteractiveMode {
 				this.editor.setText("");
 				return;
 			}
+			if (text === "/project" || text.startsWith("/project ")) {
+				const arg = text.slice("/project".length).trim();
+				this.editor.setText("");
+				await this.handleProjectCommand(arg || undefined);
+				return;
+			}
+			if (text === "/detach") {
+				this.editor.setText("");
+				await this.detachLiveWebBridge();
+				return;
+			}
 			if (text === "/quit") {
 				this.editor.setText("");
 				await this.shutdown();
@@ -3847,6 +3876,31 @@ export class InteractiveMode {
 					images: resolved.images.length > 0 ? resolved.images : undefined,
 				});
 				this.updatePendingMessagesDisplay();
+				this.ui.requestRender();
+				return;
+			}
+
+			// If attached to a live Web UI session, forward prompts directly to it
+			if (this.liveWebBridge?.isAttached()) {
+				const attachments = Array.isArray(this.pendingImageAttachments) ? this.pendingImageAttachments.splice(0) : [];
+				const resolved = await resolvePromptImages(text, attachments, {
+					cwd: this.sessionManager?.getCwd?.() ?? process.cwd(),
+					autoResizeImages: this.settingsManager?.getImageAutoResize?.() ?? true,
+					blockImages: this.settingsManager?.getBlockImages?.() ?? false,
+				});
+				if (resolved.errors.length > 0) {
+					this.showWarning(resolved.errors.join("; "));
+				}
+				this.editor.addToHistory?.(text);
+				this.editor.setText("");
+				try {
+					await this.liveWebBridge.sendPrompt(
+						resolved.text,
+						resolved.images.length > 0 ? resolved.images : undefined,
+					);
+				} catch (err) {
+					this.showError(err instanceof Error ? err.message : String(err));
+				}
 				this.ui.requestRender();
 				return;
 			}
@@ -4868,6 +4922,8 @@ export class InteractiveMode {
 		await this.activeVoiceSession?.cancel().catch(() => {});
 		this.activeVoiceSession = undefined;
 		this.voiceIndicator = undefined;
+		this.liveWebBridge?.disconnect();
+		this.liveWebBridge = undefined;
 		await this.webServer?.stop().catch(() => {});
 		this.webServer = undefined;
 		// Keep signal handlers registered until terminal cleanup has completed.
@@ -7001,11 +7057,101 @@ export class InteractiveMode {
 		});
 	}
 
+	private async attachToLiveWebInstance(instance: LiveWebInstanceInfo): Promise<void> {
+		this.liveWebBridge?.disconnect();
+		const bridge = new LiveWebBridge(instance, {
+			onStateSync: async (state) => {
+				this.chatContainer.clear();
+				this.pendingTools.clear();
+				this.streamingComponent = undefined;
+				this.streamingMessage = undefined;
+				for (const msg of state.messages) {
+					this.addMessageToChat(msg);
+				}
+				if (state.isStreaming) {
+					this.showStatus(`LIVE: ${instance.url} (streaming...)`);
+				} else {
+					this.showStatus(`LIVE: attached to ${instance.url}`);
+				}
+				this.ui.requestRender();
+			},
+			onEvent: async (event) => {
+				await this.handleEvent(event);
+			},
+			onDisconnect: (reason) => {
+				this.liveWebBridge = undefined;
+				this.showWarning(reason ? `Live Web UI detached (${reason}).` : "Live Web UI detached.");
+				const sf = instance.sessionFile;
+				if (sf && fs.existsSync(sf)) {
+					void this.runtimeHost.switchSession(sf, {
+						projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
+					}).then(() => {
+						this.renderInitialMessages();
+						this.ui.requestRender();
+					}).catch(() => {});
+				}
+			},
+		});
+		this.liveWebBridge = bridge;
+		try {
+			await bridge.connect();
+		} catch (err) {
+			this.liveWebBridge = undefined;
+			this.showWarning(`Could not attach to live Web UI: ${err instanceof Error ? err.message : String(err)}`);
+		}
+	}
+
+	private async detachLiveWebBridge(): Promise<void> {
+		if (!this.liveWebBridge) {
+			this.showStatus("Not attached to a live Web UI session");
+			return;
+		}
+		const sessionFile = this.liveWebBridge.instance.sessionFile;
+		this.liveWebBridge.disconnect();
+		this.liveWebBridge = undefined;
+		if (sessionFile && fs.existsSync(sessionFile)) {
+			await this.runtimeHost.switchSession(sessionFile, {
+				projectTrustContextFactory: (cwd) => this.createProjectTrustContext(cwd),
+			});
+			this.renderInitialMessages();
+		}
+		this.showStatus("Detached from live Web UI session");
+	}
+
+	private async handleProjectCommand(arg?: string): Promise<void> {
+		const targetRaw = arg?.trim();
+		if (!targetRaw) {
+			this.showStatus(`Current project: ${this.sessionManager.getCwd()} (usage: /project <path>)`);
+			return;
+		}
+		const expanded = targetRaw.startsWith("~")
+			? path.join(os.homedir(), targetRaw.slice(1))
+			: path.resolve(this.sessionManager.getCwd(), targetRaw);
+		if (!fs.existsSync(expanded) || !fs.statSync(expanded).isDirectory()) {
+			this.showError(`Directory not found: ${expanded}`);
+			return;
+		}
+		addPinnedProject(expanded, this.settingsManager.getAgentDir());
+		const sm = SessionManager.create(expanded);
+		const newFile = sm.getSessionFile();
+		if (newFile) {
+			await this.handleResumeSession(newFile);
+			this.showStatus(`Switched project to ${expanded}`);
+		}
+	}
+
 	private async handleResumeSession(
 		sessionPath: string,
 		options?: Parameters<ExtensionCommandContext["switchSession"]>[1],
 	): Promise<{ cancelled: boolean }> {
 		this.clearStatusIndicator();
+		this.liveWebBridge?.disconnect();
+		this.liveWebBridge = undefined;
+		const liveInstance = findLiveWebInstanceBySession(sessionPath, this.settingsManager.getAgentDir());
+		if (liveInstance) {
+			await this.attachToLiveWebInstance(liveInstance);
+			return { cancelled: false };
+		}
 		try {
 			const result = await this.runtimeHost.switchSession(sessionPath, {
 				withSession: options?.withSession,

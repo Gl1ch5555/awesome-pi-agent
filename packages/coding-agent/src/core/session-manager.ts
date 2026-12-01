@@ -929,6 +929,9 @@ function sortSessionInfos(sessions: SessionInfo[]): SessionInfo[] {
 	return sessions.sort((a, b) => b.modified.getTime() - a.modified.getTime());
 }
 
+const sessionInfoCache = new Map<string, { mtimeMs: number; size: number; info: SessionInfo | null }>();
+const MAX_SESSION_INFO_CACHE_ENTRIES = 2000;
+
 function buildSessionInfosWithConcurrency(
 	files: SessionFileCandidate[],
 	onLoaded: (info: SessionInfo | null, index: number) => void,
@@ -938,7 +941,22 @@ function buildSessionInfosWithConcurrency(
 		files,
 		MAX_CONCURRENT_SESSION_INFO_LOADS,
 		async (file, index) => {
-			const info = await buildSessionInfo(file.path, signal, file.stats);
+			let info: SessionInfo | null;
+			const st = file.stats;
+			if (st) {
+				const cached = sessionInfoCache.get(file.path);
+				if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+					info = cached.info;
+				} else {
+					info = await buildSessionInfo(file.path, signal, st);
+					if (sessionInfoCache.size >= MAX_SESSION_INFO_CACHE_ENTRIES) {
+						sessionInfoCache.clear();
+					}
+					sessionInfoCache.set(file.path, { mtimeMs: st.mtimeMs, size: st.size, info });
+				}
+			} else {
+				info = await buildSessionInfo(file.path, signal, st);
+			}
 			onLoaded(info, index);
 			return info;
 		},

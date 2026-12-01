@@ -309,6 +309,311 @@ const QUIZ_MODAL_SNIPPET = `
 </script>
 `;
 
+const UI_POLISH_AND_PROJECTS_SNIPPET = `
+<style>
+/* Visual polish fixes from 4-quadrant UI audit */
+header .min-w-0 { min-width: 0; overflow: hidden; }
+header .min-w-0 > span,
+header .min-w-0 > div {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+/* Chat markdown lists & code blocks */
+main ul, main ol {
+  padding-left: 1.35rem !important;
+  list-style-position: outside !important;
+}
+main pre {
+  padding: 12px 14px !important;
+  margin: 10px 0 14px !important;
+  overflow-x: auto !important;
+  scrollbar-width: thin;
+}
+main pre code {
+  display: block;
+  line-height: 1.5;
+}
+/* Composer bottom toolbar alignment */
+form button[aria-label="Прикрепить или команда"],
+form button[aria-label="Прикрепить или команда"] ~ button,
+textarea ~ div button {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+textarea ~ div {
+  align-items: center !important;
+}
+/* Mute 'off' thinking button so it doesn't look like an active blue link */
+button[data-pi-thinking-off="1"] {
+  color: var(--pi-muted) !important;
+  opacity: 0.85;
+}
+@media (max-width: 440px) {
+  header { padding-left: 10px !important; padding-right: 12px !important; }
+  textarea ~ div { gap: 4px !important; }
+  textarea ~ div .mono { max-width: 108px !important; font-size: 11px !important; }
+}
+/* Sidebar Add Project button & modal */
+.pi-add-proj-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--pi-muted, #a1a1aa);
+  background: transparent;
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.1));
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+.pi-add-proj-btn:hover {
+  color: var(--pi-text, #f4f4f5);
+  background: var(--pi-surface-hover, rgba(255,255,255,0.06));
+  border-color: var(--pi-accent, #a78bfa);
+}
+#pi-project-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: rgba(0, 0, 0, 0.62);
+  backdrop-filter: blur(4px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+#pi-project-backdrop.open { display: flex; }
+#pi-project-card {
+  width: 100%;
+  max-width: 520px;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--pi-surface, #18181b);
+  color: var(--pi-text, #f4f4f5);
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.12));
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+}
+.pi-proj-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--pi-border, rgba(255,255,255,0.1));
+  font-size: 14px;
+  font-weight: 600;
+}
+.pi-proj-body {
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow: hidden;
+}
+.pi-proj-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pi-proj-input {
+  flex: 1;
+  min-width: 0;
+  background: rgba(0,0,0,0.28);
+  color: var(--pi-text, #f4f4f5);
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.14));
+  border-radius: 7px;
+  padding: 8px 10px;
+  font-size: 12.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  outline: none;
+}
+.pi-proj-input:focus { border-color: var(--pi-accent, #a78bfa); }
+.pi-proj-btn {
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.14));
+  background: transparent;
+  color: var(--pi-text, #f4f4f5);
+}
+.pi-proj-btn.primary {
+  background: var(--pi-accent, #a78bfa);
+  color: #111113;
+  border-color: transparent;
+  font-weight: 600;
+}
+.pi-proj-dirs {
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--pi-border, rgba(255,255,255,0.1));
+  border-radius: 8px;
+  background: rgba(0,0,0,0.18);
+}
+.pi-proj-dir-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  color: var(--pi-text, #f4f4f5);
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+  cursor: pointer;
+  text-align: left;
+}
+.pi-proj-dir-item:hover { background: var(--pi-surface-hover, rgba(255,255,255,0.06)); }
+.pi-proj-err { font-size: 12px; color: #f87171; min-height: 16px; }
+</style>
+<div id="pi-project-backdrop" role="dialog" aria-modal="true" aria-label="Добавить проект">
+  <div id="pi-project-card">
+    <div class="pi-proj-head">
+      <span>Добавить проект</span>
+      <button type="button" id="pi-proj-close" class="pi-proj-btn" style="padding:3px 8px;">✕</button>
+    </div>
+    <div class="pi-proj-body">
+      <div class="pi-proj-row">
+        <input id="pi-proj-path" class="pi-proj-input" type="text" placeholder="/path/to/project" />
+        <button type="button" id="pi-proj-open" class="pi-proj-btn primary">Открыть</button>
+      </div>
+      <div class="pi-proj-row" style="justify-content:space-between;font-size:12px;color:var(--pi-muted,#a1a1aa);">
+        <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;">
+          <input id="pi-proj-create" type="checkbox" />
+          <span>Создать папку, если не существует</span>
+        </label>
+        <div style="display:flex;gap:6px;">
+          <button type="button" id="pi-proj-up" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">.. Вверх</button>
+          <button type="button" id="pi-proj-home" class="pi-proj-btn" style="padding:4px 8px;font-size:11.5px;">Home</button>
+        </div>
+      </div>
+      <div id="pi-proj-dirs" class="pi-proj-dirs"></div>
+      <div id="pi-proj-err" class="pi-proj-err"></div>
+    </div>
+  </div>
+</div>
+<script>
+(() => {
+  const backdrop = document.getElementById('pi-project-backdrop');
+  const pathInput = document.getElementById('pi-proj-path');
+  const dirsEl = document.getElementById('pi-proj-dirs');
+  const errEl = document.getElementById('pi-proj-err');
+  const createCb = document.getElementById('pi-proj-create');
+  let parentDir = null;
+  let homeDir = '';
+
+  async function loadDirs(targetPath) {
+    errEl.textContent = '';
+    try {
+      const q = targetPath ? ('?path=' + encodeURIComponent(targetPath)) : '';
+      const r = await fetch('/api/browse-dirs' + q);
+      const data = await r.json();
+      pathInput.value = data.current || '';
+      parentDir = data.parent || null;
+      homeDir = data.home || '';
+      dirsEl.innerHTML = '';
+      for (const d of (data.dirs || [])) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pi-proj-dir-item';
+        btn.textContent = d.name;
+        btn.addEventListener('click', () => loadDirs(d.path));
+        dirsEl.appendChild(btn);
+      }
+      if ((data.dirs || []).length === 0) {
+        const empty = document.createElement('div');
+        empty.style.cssText = 'padding:12px;font-size:12px;color:var(--pi-muted,#a1a1aa);';
+        empty.textContent = 'Нет подпапок';
+        dirsEl.appendChild(empty);
+      }
+    } catch (e) {
+      errEl.textContent = String(e);
+    }
+  }
+
+  function openProjectModal() {
+    backdrop.classList.add('open');
+    void loadDirs('');
+    setTimeout(() => pathInput.focus(), 50);
+  }
+
+  function closeProjectModal() {
+    backdrop.classList.remove('open');
+  }
+
+  async function submitProject() {
+    const p = pathInput.value.trim();
+    if (!p) return;
+    errEl.textContent = '';
+    try {
+      const r = await fetch('/api/projects', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: p, createDir: createCb.checked, createSession: true }),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        errEl.textContent = data.error || ('HTTP ' + r.status);
+        return;
+      }
+      closeProjectModal();
+      window.location.reload();
+    } catch (e) {
+      errEl.textContent = String(e);
+    }
+  }
+
+  document.getElementById('pi-proj-close')?.addEventListener('click', closeProjectModal);
+  backdrop?.addEventListener('click', (e) => { if (e.target === backdrop) closeProjectModal(); });
+  document.getElementById('pi-proj-up')?.addEventListener('click', () => { if (parentDir) void loadDirs(parentDir); });
+  document.getElementById('pi-proj-home')?.addEventListener('click', () => { if (homeDir) void loadDirs(homeDir); });
+  document.getElementById('pi-proj-open')?.addEventListener('click', () => void submitProject());
+  pathInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); void submitProject(); }
+    if (e.key === 'Escape') { closeProjectModal(); }
+  });
+
+  function syncUiEnhancements() {
+    // 1. Mark 'off' thinking buttons for muted styling
+    document.querySelectorAll('button').forEach((btn) => {
+      const t = (btn.textContent || '').trim().toLowerCase();
+      if (t === 'off') btn.setAttribute('data-pi-thinking-off', '1');
+      else if (btn.hasAttribute('data-pi-thinking-off')) btn.removeAttribute('data-pi-thinking-off');
+    });
+    // 2. Inject '+ Проект' button next to 'Проекты' label in sidebar if missing
+    document.querySelectorAll('aside, [role="dialog"]').forEach((container) => {
+      if (container.querySelector('.pi-add-proj-btn')) return;
+      const spans = Array.from(container.querySelectorAll('span, div'));
+      const projHeader = spans.find((el) => el.childNodes.length <= 2 && el.textContent && el.textContent.trim() === 'Проекты');
+      if (projHeader && projHeader.parentElement) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'pi-add-proj-btn';
+        btn.textContent = '+ Проект';
+        btn.title = 'Добавить папку проекта';
+        btn.addEventListener('click', (ev) => { ev.stopPropagation(); openProjectModal(); });
+        projHeader.parentElement.appendChild(btn);
+      }
+    });
+  }
+
+  const mo = new MutationObserver(() => syncUiEnhancements());
+  mo.observe(document.body, { childList: true, subtree: true });
+  setTimeout(syncUiEnhancements, 250);
+})();
+</script>
+`;
+
 export function renderWebUiHtml(): string {
-	return WEB_UI_HTML.replace("</body>", `${QUIZ_MODAL_SNIPPET}</body>`);
+	return WEB_UI_HTML.replace("</body>", `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}</body>`);
 }

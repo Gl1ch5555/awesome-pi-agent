@@ -82,6 +82,8 @@ public sealed class MainForm : Form
                 "WebView2");
             Directory.CreateDirectory(userDataDir);
 
+            // Start pi.exe --web-only in parallel with WebView2 initialization to cut startup latency
+            var serverUrlTask = StartAgentServerAsync(_cts.Token);
             var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
             await _webView.EnsureCoreWebView2Async(env);
             _webViewReady = true;
@@ -89,7 +91,11 @@ public sealed class MainForm : Form
             ConfigureWebView(_webView.CoreWebView2);
             ShowLoadingHtml("Запуск агента...", "Инициализация локального сервера Pi Awesome");
 
-            await StartAgentAndNavigateAsync(_cts.Token);
+            var url = await serverUrlTask;
+            if (!_cts.Token.IsCancellationRequested)
+            {
+                _webView.CoreWebView2.Navigate(url);
+            }
         }
         catch (WebView2RuntimeNotFoundException)
         {
@@ -144,7 +150,7 @@ public sealed class MainForm : Form
         };
     }
 
-    private async Task StartAgentAndNavigateAsync(CancellationToken ct)
+    private async Task<string> StartAgentServerAsync(CancellationToken ct)
     {
         var piExe = FindPiExecutable();
         if (piExe == null)
@@ -153,7 +159,6 @@ public sealed class MainForm : Form
         }
 
         _port = FindFreePort();
-        ShowLoadingHtml("Запуск Pi Awesome...", $"Порт 127.0.0.1:{_port}");
 
         var psi = new ProcessStartInfo
         {
@@ -208,10 +213,7 @@ public sealed class MainForm : Form
         _piProcess.BeginErrorReadLine();
 
         var url = await WaitForServerAsync(serverReadyUrl.Task, _port, ct);
-        if (!ct.IsCancellationRequested)
-        {
-            _webView.CoreWebView2.Navigate(url);
-        }
+        return url;
     }
 
     private static async Task<string> WaitForServerAsync(Task<string> stdoutTask, int port, CancellationToken ct)

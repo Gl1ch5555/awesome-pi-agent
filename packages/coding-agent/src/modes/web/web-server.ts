@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
@@ -25,6 +26,13 @@ import {
 } from "../../core/custom-providers.ts";
 import { clearMemoryTarget, MEMORY_CHAR_LIMITS, readMemorySnapshot } from "../../core/memory-store.ts";
 import { configureHttpDispatcher, scopedFetch, testProxyConnection } from "../../core/http-dispatcher.ts";
+import {
+	addPinnedProject,
+	loadPinnedProjects,
+	registerLiveWebInstance,
+	removePinnedProject,
+	unregisterLiveWebInstance,
+} from "../../core/live-instance-registry.ts";
 import { SessionManager } from "../../core/session-manager.ts";
 import { BUILTIN_SLASH_COMMANDS } from "../../core/slash-commands.ts";
 import { getAvailableThemes } from "../interactive/theme/theme.ts";
@@ -176,10 +184,32 @@ export class PiWebServer {
 		});
 	}
 
+	private updateInstanceRegistry(): void {
+		const url = this.getUrl();
+		if (!url || this.actualPort === undefined) return;
+		registerLiveWebInstance(
+			{
+				pid: process.pid,
+				url,
+				host: this.host,
+				port: this.actualPort,
+				sessionFile: this.session.sessionManager.getSessionFile(),
+				cwd: this.session.sessionManager.getCwd(),
+				updatedAt: Date.now(),
+			},
+			this.session.settingsManager.getAgentDir(),
+		);
+	}
+
 	rebindSession(): void {
 		if (!this.server) return;
 		this.subscribeToCurrentSession();
-		this.broadcastRaw({ type: "session_changed" });
+		this.updateInstanceRegistry();
+		this.broadcastRaw({
+			type: "session_changed",
+			sessionFile: this.session.sessionManager.getSessionFile() || null,
+			cwd: this.session.sessionManager.getCwd(),
+		});
 	}
 
 	private syncInFlight = false;
@@ -256,6 +286,7 @@ export class PiWebServer {
 			try {
 				await this.listenOn(candidatePort);
 				this.actualPort = candidatePort;
+				this.updateInstanceRegistry();
 				return this.getUrl()!;
 			} catch (err) {
 				const code = (err as NodeJS.ErrnoException).code;
@@ -302,6 +333,7 @@ export class PiWebServer {
 		const srv = this.server;
 		this.server = undefined;
 		this.actualPort = undefined;
+		unregisterLiveWebInstance(process.pid, this.session.settingsManager.getAgentDir());
 		if (!srv) return;
 		await new Promise<void>((resolveClose) => srv.close(() => resolveClose()));
 	}
@@ -365,6 +397,104 @@ export class PiWebServer {
 		return target;
 	}
 
+	private async buildStatePayload(options: { includeSessions?: boolean } = {}): Promise<Record<string, unknown>> {
+		const includeSessions = options.includeSessions !== false;
+		const cwd = this.session.sessionManager.getCwd();
+		const currentFile = this.session.sessionManager.getSessionFile();
+		const agentDir = this.session.settingsManager.getAgentDir();
+		const pinnedProjects = loadPinnedProjects(agentDir);
+		const archived = this.loadArchivedSet();
+		let sessions: Array<{
+			path: string;
+			cwd: string;
+			name?: string;
+			firstMessage?: string;
+			messageCount: number;
+			modified: string;
+			active: boolean;
+			archived: boolean;
+		}> = [];
+		if (includeSessions) {
+			try {
+				const listed = await SessionManager.listAll();
+				sessions = listed
+					.filter((s) => s.messageCount > 0 || s.path === currentFile)
+					.slice(0, 500)
+					.map((s) => ({
+						path: s.path,
+						cwd: s.cwd || cwd,
+						name: s.name,
+						firstMessage: s.firstMessage ? extractCleanTitle(s.firstMessage) : undefined,
+						messageCount: s.messageCount,
+						modified: s.modified.toISOString(),
+						active: s.path === currentFile,
+						archived: archived.has(s.path),
+					}));
+			} catch {
+				// Ignore listing failures
+			}
+		}
+		const rawModels =
+			this.session.scopedModels.length > 0
+				? this.session.scopedModels.map((s) => s.model)
+				: this.session.modelRuntime.getAvailableSnapshot();
+		const recentRank = new Map<string, number>();
+		this.session.settingsManager.getRecentModels(6).forEach((ref, idx) => {
+			if (!recentRank.has(ref)) recentRank.set(ref, idx);
+		});
+		const sortedRawModels = [...rawModels].sort((a, b) => {
+			const aCurr = this.session.model?.provider === a.provider && this.session.model?.id === a.id;
+			const bCurr = this.session.model?.provider === b.provider && this.session.model?.id === b.id;
+			if (aCurr && !bCurr) return -1;
+			if (!aCurr && bCurr) return 1;
+			const aRec = recentRank.get(`${a.provider}/${a.id}`) ?? -1;
+			const bRec = recentRank.get(`${b.provider}/${b.id}`) ?? -1;
+			if (aRec >= 0 && bRec >= 0) return aRec - bRec;
+			if (aRec >= 0 && bRec < 0) return -1;
+			if (aRec < 0 && bRec >= 0) return 1;
+			return 0;
+		});
+		const availableModels = sortedRawModels.map((m) => ({
+			provider: m.provider,
+			id: m.id,
+			name: m.name,
+		}));
+		const loadedSkills = this.session.resourceLoader.getSkills().skills.map((s) => ({
+			name: s.name,
+			description: s.description,
+		}));
+		const commands = [
+			...BUILTIN_SLASH_COMMANDS.map((c) => ({
+				name: c.name,
+				description: c.description,
+				argumentHint: c.argumentHint,
+				source: "builtin",
+			})),
+			...loadedSkills.map((s) => ({
+				name: `skill:${s.name}`,
+				description: s.description,
+				source: "skill",
+			})),
+		];
+		return {
+			cwd,
+			sessionFile: currentFile || null,
+			pinnedProjects,
+			isStreaming: this.session.isStreaming,
+			model: this.session.model ? { provider: this.session.model.provider, id: this.session.model.id } : null,
+			models: availableModels,
+			thinkingLevel: this.session.thinkingLevel,
+			availableThinkingLevels: this.session.getAvailableThinkingLevels(),
+			theme: this.session.settingsManager.getTheme(),
+			themeAccent: this.session.settingsManager.getThemeAccent(),
+			contextUsage: this.session.getContextUsage(),
+			messages: this.session.messages,
+			...(includeSessions ? { sessions } : {}),
+			skills: loadedSkills,
+			commands,
+		};
+	}
+
 	private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
 		if (!this.checkAuth(req, res)) return;
 
@@ -414,94 +544,7 @@ export class PiWebServer {
 		}
 
 		if (req.method === "GET" && pathname === "/api/state") {
-			const cwd = this.session.sessionManager.getCwd();
-			const currentFile = this.session.sessionManager.getSessionFile();
-			const archived = this.loadArchivedSet();
-			let sessions: Array<{
-				path: string;
-				cwd: string;
-				name?: string;
-				firstMessage?: string;
-				messageCount: number;
-				modified: string;
-				active: boolean;
-				archived: boolean;
-			}> = [];
-			try {
-				const listed = await SessionManager.listAll();
-				sessions = listed
-					.filter((s) => s.messageCount > 0 || s.path === currentFile)
-					.slice(0, 500)
-					.map((s) => ({
-						path: s.path,
-						cwd: s.cwd || cwd,
-						name: s.name,
-						firstMessage: s.firstMessage ? extractCleanTitle(s.firstMessage) : undefined,
-						messageCount: s.messageCount,
-						modified: s.modified.toISOString(),
-						active: s.path === currentFile,
-						archived: archived.has(s.path),
-					}));
-			} catch {
-				// Ignore listing failures
-			}
-			const rawModels =
-				this.session.scopedModels.length > 0
-					? this.session.scopedModels.map((s) => s.model)
-					: this.session.modelRuntime.getAvailableSnapshot();
-			const recentRank = new Map<string, number>();
-			this.session.settingsManager.getRecentModels(6).forEach((ref, idx) => {
-				if (!recentRank.has(ref)) recentRank.set(ref, idx);
-			});
-			const sortedRawModels = [...rawModels].sort((a, b) => {
-				const aCurr = this.session.model?.provider === a.provider && this.session.model?.id === a.id;
-				const bCurr = this.session.model?.provider === b.provider && this.session.model?.id === b.id;
-				if (aCurr && !bCurr) return -1;
-				if (!aCurr && bCurr) return 1;
-				const aRec = recentRank.get(`${a.provider}/${a.id}`) ?? -1;
-				const bRec = recentRank.get(`${b.provider}/${b.id}`) ?? -1;
-				if (aRec >= 0 && bRec >= 0) return aRec - bRec;
-				if (aRec >= 0 && bRec < 0) return -1;
-				if (aRec < 0 && bRec >= 0) return 1;
-				return 0;
-			});
-			const availableModels = sortedRawModels.map((m) => ({
-				provider: m.provider,
-				id: m.id,
-				name: m.name,
-			}));
-			const loadedSkills = this.session.resourceLoader.getSkills().skills.map((s) => ({
-				name: s.name,
-				description: s.description,
-			}));
-			const commands = [
-				...BUILTIN_SLASH_COMMANDS.map((c) => ({
-					name: c.name,
-					description: c.description,
-					argumentHint: c.argumentHint,
-					source: "builtin",
-				})),
-				...loadedSkills.map((s) => ({
-					name: `skill:${s.name}`,
-					description: s.description,
-					source: "skill",
-				})),
-			];
-			this.sendJson(res, 200, {
-				cwd,
-				isStreaming: this.session.isStreaming,
-				model: this.session.model ? { provider: this.session.model.provider, id: this.session.model.id } : null,
-				models: availableModels,
-				thinkingLevel: this.session.thinkingLevel,
-				availableThinkingLevels: this.session.getAvailableThinkingLevels(),
-				theme: this.session.settingsManager.getTheme(),
-				themeAccent: this.session.settingsManager.getThemeAccent(),
-				contextUsage: this.session.getContextUsage(),
-				messages: this.session.messages,
-				sessions,
-				skills: loadedSkills,
-				commands,
-			});
+			this.sendJson(res, 200, await this.buildStatePayload({ includeSessions: true }));
 			return;
 		}
 
@@ -769,7 +812,7 @@ export class PiWebServer {
 			}
 			this.rebindSession();
 			this.onStateChange?.();
-			this.sendJson(res, 200, { ok: true });
+			this.sendJson(res, 200, { ok: true, state: await this.buildStatePayload({ includeSessions: false }) });
 			return;
 		}
 
@@ -790,7 +833,88 @@ export class PiWebServer {
 			await this.onSwitchSession(path);
 			this.rebindSession();
 			this.onStateChange?.();
-			this.sendJson(res, 200, { ok: true });
+			this.sendJson(res, 200, { ok: true, state: await this.buildStatePayload({ includeSessions: false }) });
+			return;
+		}
+
+		if (req.method === "GET" && pathname === "/api/browse-dirs") {
+			const home = homedir();
+			const rawPath = urlObj.searchParams.get("path")?.trim() || this.session.sessionManager.getCwd() || home;
+			const current = resolve(rawPath.startsWith("~") ? join(home, rawPath.slice(1)) : rawPath);
+			const parent = dirname(current);
+			let dirs: Array<{ name: string; path: string }> = [];
+			try {
+				if (existsSync(current)) {
+					dirs = readdirSync(current, { withFileTypes: true })
+						.filter((e) => e.isDirectory() && !e.name.startsWith(".") && e.name !== "node_modules")
+						.sort((a, b) => a.name.localeCompare(b.name))
+						.slice(0, 200)
+						.map((e) => ({ name: e.name, path: join(current, e.name) }));
+				}
+			} catch {
+				// ignore permission errors
+			}
+			this.sendJson(res, 200, {
+				current,
+				parent: parent !== current ? parent : null,
+				home,
+				dirs,
+			});
+			return;
+		}
+
+		if (req.method === "POST" && pathname === "/api/projects") {
+			const body = (await this.readJsonBody(req).catch(() => ({}))) as Record<string, unknown>;
+			const rawPath = typeof body.path === "string" ? body.path.trim() : "";
+			if (!rawPath) {
+				this.sendJson(res, 400, { error: "Missing project path" });
+				return;
+			}
+			const home = homedir();
+			const target = resolve(rawPath.startsWith("~") ? join(home, rawPath.slice(1)) : rawPath);
+			if (!existsSync(target)) {
+				if (body.createDir === true) {
+					mkdirSync(target, { recursive: true });
+				} else {
+					this.sendJson(res, 404, { error: `Directory does not exist: ${target}` });
+					return;
+				}
+			} else if (!statSync(target).isDirectory()) {
+				this.sendJson(res, 400, { error: `Not a directory: ${target}` });
+				return;
+			}
+			const agentDir = this.session.settingsManager.getAgentDir();
+			const pinnedProjects = addPinnedProject(target, agentDir);
+			if (body.createSession !== false && this.onSwitchSession) {
+				if (this.session.isStreaming) {
+					await this.session.abort().catch(() => {});
+				}
+				const sm = SessionManager.create(target);
+				const newFile = sm.getSessionFile();
+				if (newFile) {
+					await this.onSwitchSession(newFile);
+					this.rebindSession();
+					this.onStateChange?.();
+				}
+			}
+			this.sendJson(res, 200, {
+				ok: true,
+				path: target,
+				pinnedProjects,
+				state: await this.buildStatePayload({ includeSessions: true }),
+			});
+			return;
+		}
+
+		if (req.method === "DELETE" && pathname === "/api/projects") {
+			const body = (await this.readJsonBody(req).catch(() => ({}))) as Record<string, unknown>;
+			const rawPath = typeof body.path === "string" ? body.path.trim() : "";
+			if (!rawPath) {
+				this.sendJson(res, 400, { error: "Missing project path" });
+				return;
+			}
+			const pinnedProjects = removePinnedProject(rawPath, this.session.settingsManager.getAgentDir());
+			this.sendJson(res, 200, { ok: true, pinnedProjects });
 			return;
 		}
 

@@ -102,6 +102,9 @@ jobs:
             $outDir = "out-$arch"
             dotnet publish apps/windows-desktop/PiAwesome.csproj -c Release -r "win-$arch" -o $outDir
             Compress-Archive -Path "$outDir\PiAwesome.exe" -DestinationPath "desktop-assets\pi-desktop-windows-$arch.zip" -Force
+            $setupOut = "out-setup-$arch"
+            dotnet publish apps/windows-installer/PiAwesomeSetup.csproj -c Release -r "win-$arch" -o $setupOut
+            Copy-Item "$setupOut\PiAwesomeSetup.exe" "desktop-assets\PiAwesomeSetup-$arch.exe" -Force
           }
 
       - name: Upload Windows Desktop artifacts
@@ -111,6 +114,8 @@ jobs:
           path: |
             desktop-assets/pi-desktop-windows-x64.zip
             desktop-assets/pi-desktop-windows-arm64.zip
+            desktop-assets/PiAwesomeSetup-x64.exe
+            desktop-assets/PiAwesomeSetup-arm64.exe
 
   build-android-launcher:
     runs-on: ubuntu-latest
