@@ -76,6 +76,14 @@ internal static class InstallerEngine
         try { File.Delete(deskZip); } catch { }
 
         var desktopExe = Path.Combine(desktopDir, "PiAwesome.exe");
+        try
+        {
+            var versionJson = await http.GetStringAsync($"{ReleaseBaseUrl}/version.json", ct);
+            var installRoot = Path.Combine(userProfile, ".pi-awesome");
+            Directory.CreateDirectory(installRoot);
+            File.WriteAllText(Path.Combine(installRoot, "version.json"), versionJson);
+        }
+        catch { }
         onProgress(96, "Creating shortcuts...");
         CreateShortcuts(desktopExe, cmdShim);
 

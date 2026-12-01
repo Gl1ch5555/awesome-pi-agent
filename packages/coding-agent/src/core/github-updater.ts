@@ -112,7 +112,10 @@ export function writeInstalledSha(sha: string, version: string): void {
 	);
 }
 
-export async function checkGithubUpdate(currentVersion: string): Promise<GithubUpdateInfo | undefined> {
+export async function checkGithubUpdate(
+	currentVersion: string,
+	options?: { forceIfMissingSha?: boolean },
+): Promise<GithubUpdateInfo | undefined> {
 	if (process.env.PI_OFFLINE || process.env.PI_SKIP_VERSION_CHECK) return undefined;
 
 	const localSha = readInstalledSha();
@@ -178,23 +181,7 @@ export async function checkGithubUpdate(currentVersion: string): Promise<GithubU
 	if (!remoteSha && remoteVersion === currentVersion) return undefined;
 
 	const versionNewer = isNewerPackageVersion(remoteVersion, currentVersion);
-	const shaNewer = Boolean(remoteSha && localSha && remoteSha !== localSha);
-	if (!localSha && remoteSha && !versionNewer) {
-		try {
-			writeInstalledSha(remoteSha, currentVersion);
-		} catch {
-			// ignore
-		}
-		return {
-			hasUpdate: false,
-			localVersion: currentVersion,
-			remoteVersion,
-			localSha: remoteSha,
-			remoteSha,
-			shortSha: remoteSha.slice(0, 7),
-			commitMessage,
-		};
-	}
+	const shaNewer = Boolean(remoteSha && ((localSha && remoteSha !== localSha) || (!localSha && options?.forceIfMissingSha)));
 
 	return {
 		hasUpdate: versionNewer || shaNewer,
@@ -613,7 +600,7 @@ export async function performGithubSelfUpdate(
 	changelog?: string;
 	commitMessage?: string;
 }> {
-	const check = await checkGithubUpdate(currentVersion);
+	const check = await checkGithubUpdate(currentVersion, { forceIfMissingSha: true });
 	if (check && !check.hasUpdate) {
 		return {
 			updated: false,

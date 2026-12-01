@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.6.1] - 2026-12-01
+
+### Fixed
+
+- **Session Replacement (`/new`, `/resume`, `/fork`):** Stopped caching disposed `ResourceLoader` / `ExtensionRuntime` instances across session replacements so built-in and user extensions (`builtin:mcp`, etc.) never throw `This extension ctx is stale after session replacement or reload`.
+- **Windows Updater & Setup (`/update`, `PiAwesomeSetup`):** Record installed `version.json` SHA during Windows GUI setup and stop `/update` from marking unversioned installs as "Already up to date" when `package.json` version matches.
+
 ## [1.6.0] - 2026-11-28
 
 ### Added
