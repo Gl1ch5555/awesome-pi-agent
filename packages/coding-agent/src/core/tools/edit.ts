@@ -230,7 +230,11 @@ export function createEditToolDefinition(
 						? await collectPostEditDiagnostics(absolutePath, ctx?.cwd || cwd)
 						: undefined;
 
-				const usedHashline = edits.some((e) => typeof e.anchor === "string");
+				const usedHashline = edits.some(
+					(e) =>
+						typeof e.anchor === "string" ||
+						(typeof e.oldText === "string" && /^\d+#[A-Za-z0-9]{2}(?:\s*(?:\.\.|-)\s*\d+#[A-Za-z0-9]{2})?$/.test(e.oldText.trim())),
+				);
 				let anchorHint = "";
 				if (usedHashline && replacements.length > 0) {
 					const newLines = newContent.split("\n");

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.2] - 2026-12-02
+
+### Fixed
+
+- **Hashline Edits (`grep`, `edit`, `hashline`):** Fixed `grep` computing line hashes with trailing `\n` included (which caused every `grep` -> `edit` anchor to fail with `Hashline mismatch`), added automatic relocation for shifted non-trivial lines (`±25` lines), exact `oldText` fallback when both `anchor` and `oldText` are passed, and nearby `LINE#HASH` context in mismatch errors.
+
 ## [1.6.1] - 2026-12-01
 
 ### Fixed

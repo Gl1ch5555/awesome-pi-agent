@@ -14,7 +14,7 @@ export interface HashlineEdit {
  * Uses 32-char Crockford-like alphabet without ambiguous 0/O/1/I.
  */
 export function computeLineHash(line: string): string {
-	const clean = line.endsWith("\r") ? line.slice(0, -1) : line;
+	const clean = line.replace(/\r?\n?$/, "");
 	let hash = 0x811c9dc5;
 	for (let i = 0; i < clean.length; i++) {
 		hash ^= clean.charCodeAt(i);
@@ -51,6 +51,37 @@ function parseAnchorRangeFromOldText(
 	const single = parseHashlineAnchor(trimmed);
 	if (single) return { start: single };
 	return undefined;
+}
+
+function findUniqueNearbyHash(
+	lines: ReadonlyArray<string>,
+	targetLine1Based: number,
+	expectedHash: string,
+	radius = 25,
+): number | undefined {
+	const minLine = Math.max(1, targetLine1Based - radius);
+	const maxLine = Math.min(lines.length, targetLine1Based + radius);
+	let matchedLine: number | undefined;
+	for (let lineNum = minLine; lineNum <= maxLine; lineNum++) {
+		const text = lines[lineNum - 1]!;
+		if (text.trim().length < 6) continue;
+		if (computeLineHash(text) === expectedHash) {
+			if (matchedLine !== undefined) return undefined;
+			matchedLine = lineNum;
+		}
+	}
+	return matchedLine;
+}
+
+function formatNearbyHashlines(lines: ReadonlyArray<string>, centerLine1Based: number, radius = 2): string {
+	const start = Math.max(1, centerLine1Based - radius);
+	const end = Math.min(lines.length, centerLine1Based + radius);
+	const out: string[] = [];
+	for (let l = start; l <= end; l++) {
+		const text = lines[l - 1]!;
+		out.push(`  ${l}#${computeLineHash(text)}: ${text}`);
+	}
+	return out.join("\n");
 }
 
 export function applyHashlineOrExactEdits(
@@ -101,9 +132,44 @@ export function applyHashlineOrExactEdits(
 			const startLineText = lines[startRef.line - 1]!;
 			const actualStartHash = computeLineHash(startLineText);
 			if (actualStartHash !== startRef.hash) {
-				throw new Error(
-					`Hashline mismatch in ${path} at line ${startRef.line}: expected ${startRef.line}#${startRef.hash}, got ${startRef.line}#${actualStartHash} ("${startLineText.trim().slice(0, 60)}"). Re-read and retry.`,
-				);
+				// If exact oldText was also provided alongside a stale anchor, try exact match first.
+				if (typeof edit.oldText === "string" && edit.oldText.length > 0 && !parseAnchorRangeFromOldText(edit.oldText)) {
+					try {
+						const single = applyEditsToNormalizedContent(
+							normalizedContent,
+							[{ oldText: edit.oldText, newText: edit.newText }],
+							path,
+						);
+						replacements.push(...single.replacements);
+						continue;
+					} catch {
+						// Fall through to relocation / mismatch error.
+					}
+				}
+
+				// If an earlier edit shifted line numbers, relocate when the non-trivial line hash is unique nearby.
+				const relocatedStart = findUniqueNearbyHash(lines, startRef.line, startRef.hash);
+				const delta = relocatedStart !== undefined ? relocatedStart - startRef.line : 0;
+				const relocatedEnd = endRef && relocatedStart !== undefined ? endRef.line + delta : undefined;
+				const endMatchesAtDelta =
+					!endRef ||
+					(relocatedEnd !== undefined &&
+						relocatedEnd >= relocatedStart! &&
+						relocatedEnd <= lines.length &&
+						computeLineHash(lines[relocatedEnd - 1]!) === endRef.hash);
+
+				if (relocatedStart !== undefined && endMatchesAtDelta) {
+					startRef = { line: relocatedStart, hash: startRef.hash };
+					if (endRef && relocatedEnd !== undefined) {
+						endRef = { line: relocatedEnd, hash: endRef.hash };
+					}
+				} else {
+					const nearby = formatNearbyHashlines(lines, startRef.line);
+					const hint = relocatedStart !== undefined ? ` Found #${startRef.hash} at line ${relocatedStart}.` : "";
+					throw new Error(
+						`Hashline mismatch in ${path} at line ${startRef.line}: expected ${startRef.line}#${startRef.hash}, got ${startRef.line}#${actualStartHash} ("${startLineText.trim().slice(0, 60)}").${hint} Re-read and retry.\nNearby lines:\n${nearby}`,
+					);
+				}
 			}
 			const endLine = endRef ? endRef.line : startRef.line;
 			if (endRef) {
@@ -115,8 +181,9 @@ export function applyHashlineOrExactEdits(
 				const endLineText = lines[endRef.line - 1]!;
 				const actualEndHash = computeLineHash(endLineText);
 				if (actualEndHash !== endRef.hash) {
+					const nearby = formatNearbyHashlines(lines, endRef.line);
 					throw new Error(
-						`Hashline mismatch in ${path} at line ${endRef.line}: expected ${endRef.line}#${endRef.hash}, got ${endRef.line}#${actualEndHash} ("${endLineText.trim().slice(0, 60)}"). Re-read and retry.`,
+						`Hashline mismatch in ${path} at line ${endRef.line}: expected ${endRef.line}#${endRef.hash}, got ${endRef.line}#${actualEndHash} ("${endLineText.trim().slice(0, 60)}"). Re-read and retry.\nNearby lines:\n${nearby}`,
 					);
 				}
 			}

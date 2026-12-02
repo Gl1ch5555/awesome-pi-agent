@@ -228,7 +228,7 @@ export function createGrepToolDefinition(
 							// Truncate long lines so grep output stays compact.
 							const { text: truncatedText, wasTruncated } = truncateLine(sanitized);
 							if (wasTruncated) linesTruncated = true;
-							const lineHash = computeLineHash(lineText);
+							const lineHash = computeLineHash(sanitized);
 							const line = isMatch
 								? `${relativePath}:${lineNumber}#${lineHash}: ${truncatedText}`
 								: `${relativePath}-${lineNumber}#${lineHash}- ${truncatedText}`;

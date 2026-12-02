@@ -969,7 +969,40 @@ describe("awesome-pi-agent customizations", () => {
 				path: "sample.txt",
 				edits: [{ anchor: `2#${line2Match![1]}`, newText: "should-fail" }],
 			}),
-		).rejects.toThrow(/Hashline mismatch/);
+		).rejects.toThrow(/Hashline mismatch[\s\S]*Nearby lines:/);
+	});
+
+	it("matches grep LINE#HASH anchors in edit and auto-relocates shifted non-trivial anchors", async () => {
+		const { createGrepTool } = await import("../src/core/tools/grep.js");
+		const { createEditTool } = await import("../src/core/tools/edit.js");
+		const filePath = join(tempDir, "shifted.py");
+		writeFileSync(
+			filePath,
+			"def first_fn():\r\n    return 1\r\n\r\ndef target_function_name():\r\n    value = 42\r\n    return value\r\n",
+			"utf8",
+		);
+
+		const grepTool = createGrepTool(tempDir);
+		const grepRes = await grepTool.execute("g1", { pattern: "target_function_name", path: "shifted.py" });
+		const grepText = (grepRes.content[0] as any).text as string;
+		const grepMatch = grepText.match(/shifted\.py:(\d+)#([A-Z0-9]{2}): def target_function_name\(\):/);
+		expect(grepMatch).toBeTruthy();
+		const origAnchor = `${grepMatch![1]}#${grepMatch![2]}`;
+
+		const editTool = createEditTool(tempDir, { diagnostics: false });
+		// Insert two lines above target_function_name, shifting its line number from 4 to 6
+		await editTool.execute("e1", {
+			path: "shifted.py",
+			edits: [{ oldText: "def first_fn():\n    return 1", newText: "def first_fn():\n    a = 10\n    b = 20\n    return a + b" }],
+		});
+
+		// Using the pre-shift grep anchor should auto-relocate to line 6 instead of failing
+		await editTool.execute("e2", {
+			path: "shifted.py",
+			edits: [{ anchor: origAnchor, newText: "def renamed_function_name():" }],
+		});
+		const updated = readFileSync(filePath, "utf8");
+		expect(updated).toContain("def renamed_function_name():");
 	});
 
 	it("reports zero-token local diagnostics immediately after edit/write", async () => {
