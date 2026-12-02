@@ -53,11 +53,11 @@ function parseAnchorRangeFromOldText(
 	return undefined;
 }
 
-function findUniqueNearbyHash(
+function findUniqueNearbyHashInRadius(
 	lines: ReadonlyArray<string>,
 	targetLine1Based: number,
 	expectedHash: string,
-	radius = 25,
+	radius: number,
 ): number | undefined {
 	const minLine = Math.max(1, targetLine1Based - radius);
 	const maxLine = Math.min(lines.length, targetLine1Based + radius);
@@ -71,6 +71,17 @@ function findUniqueNearbyHash(
 		}
 	}
 	return matchedLine;
+}
+
+function findUniqueNearbyHash(
+	lines: ReadonlyArray<string>,
+	targetLine1Based: number,
+	expectedHash: string,
+	radius = 25,
+): number | undefined {
+	const tight = findUniqueNearbyHashInRadius(lines, targetLine1Based, expectedHash, Math.min(8, radius));
+	if (tight !== undefined) return tight;
+	return findUniqueNearbyHashInRadius(lines, targetLine1Based, expectedHash, radius);
 }
 
 function formatNearbyHashlines(lines: ReadonlyArray<string>, centerLine1Based: number, radius = 2): string {

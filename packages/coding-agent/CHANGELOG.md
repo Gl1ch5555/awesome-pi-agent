@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.3] - 2026-12-02
+
+### Fixed
+
+- **Hashline Relocation & Shift Notice (`hashline`, `edit`):** Prioritize tight `±8`-line unique anchor relocation before widening to `±25` lines (so a distant hash collision no longer blocks relocating a 2-line shift), and report line-shift offsets (`Note: lines after line X shifted by ±N.`) after hashline edits that add or remove lines.
+
 ## [1.6.2] - 2026-12-02
 
 ### Fixed

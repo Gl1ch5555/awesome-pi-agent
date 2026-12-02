@@ -254,6 +254,14 @@ export function createEditToolDefinition(
 					if (snippets.length > 0) {
 						anchorHint = `\n\nUpdated anchors:\n${snippets.slice(0, 6).join("\n")}`;
 					}
+					const lineDelta = newLines.length - normalizedContent.split("\n").length;
+					if (lineDelta !== 0) {
+						const lastRep = replacements[replacements.length - 1]!;
+						const lastEditedNewLine =
+							newContent.slice(0, Math.max(0, lastRep.matchIndex + delta)).split("\n").length;
+						const deltaStr = lineDelta > 0 ? `+${lineDelta}` : `${lineDelta}`;
+						anchorHint += `\nNote: lines after line ${lastEditedNewLine} shifted by ${deltaStr}.`;
+					}
 				}
 
 				return {
