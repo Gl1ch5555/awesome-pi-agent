@@ -48,17 +48,27 @@ export function getCacheWarmingDelayMs(ttlMs: number): number | undefined {
 	return Math.max(1, Math.floor(Math.min(ttlMs * 0.9, ttlMs - 10_000)));
 }
 
+/** Default prompt cache TTLs (seconds) used when a custom/proxy model omits `promptCache`. */
+export const DEFAULT_FALLBACK_CACHE_TTL_SECONDS: Record<"short" | "long", number> = {
+	short: 300,
+	long: 3600,
+};
+
+/** Minimum prompt size (tokens) to warm unpriced/custom models when `cost` is 0. */
+export const DEFAULT_FALLBACK_WARM_MIN_TOKENS = 2048;
+
 /**
  * Lifetime of the prompt cache entry a request writes, from the model's `promptCache` tier for the retention the
- * request used. Undefined when the model has no lifetime for that tier or caching is off.
+ * request used. Falls back to standard 5m/1h TTLs when a custom provider omits `promptCache`, and returns undefined
+ * only when caching is explicitly disabled (`cacheRetention === "none"`).
  */
 export function getPromptCacheTtlMs(model: Model<Api>, options: SimpleStreamOptions | undefined): number | undefined {
 	const retention =
 		options?.cacheRetention ??
 		(getProviderEnvValue("PI_CACHE_RETENTION", options?.env) === "long" ? "long" : "short");
 	if (retention === "none") return undefined;
-	const seconds = model.promptCache?.[retention];
-	return seconds === undefined ? undefined : seconds * 1000;
+	const seconds = model.promptCache?.[retention] ?? DEFAULT_FALLBACK_CACHE_TTL_SECONDS[retention];
+	return seconds * 1000;
 }
 
 /**
@@ -93,7 +103,20 @@ export function evaluateCacheWarming(
 	const warmCost = price(model, { cacheRead: promptTokens, output: 1 });
 	const missCost = Math.max(0, cacheMissCost - cacheHitCost);
 	const continuationProbability = phase === "idle" ? CACHE_WARMING_IDLE_CONTINUATION_PROBABILITY : 1;
-	const economicsAvailable = promptTokens > 0 && (cacheHitCost > 0 || cacheMissCost > 0);
+	const hasPricing = cacheHitCost > 0 || cacheMissCost > 0;
+	if (!hasPricing) {
+		const shouldWarm = promptTokens >= DEFAULT_FALLBACK_WARM_MIN_TOKENS;
+		return {
+			phase,
+			warmCost: 0,
+			missCost: 0,
+			continuationProbability,
+			expectedSavings: 0,
+			economicsAvailable: promptTokens > 0,
+			action: shouldWarm ? "warm" : "stop",
+		};
+	}
+	const economicsAvailable = promptTokens > 0;
 	const expectedSavings = continuationProbability * missCost - warmCost;
 	return {
 		phase,

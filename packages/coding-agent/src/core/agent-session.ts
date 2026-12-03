@@ -4791,11 +4791,17 @@ export class AgentSession {
 
 				const skillManageTool =
 					this._toolRegistry.get("skill_manage") ?? this.agent.state.tools.find((tool) => tool.name === "skill_manage");
+				const readTool = this._toolRegistry.get("read") ?? this.agent.state.tools.find((tool) => tool.name === "read");
+				const writeTool = this._toolRegistry.get("write") ?? this.agent.state.tools.find((tool) => tool.name === "write");
+				const editTool = this._toolRegistry.get("edit") ?? this.agent.state.tools.find((tool) => tool.name === "edit");
 				const result = await runMemoryReview({
 					model: request.model,
 					messages: llmMessages,
 					memoryTool,
 					skillManageTool,
+					readTool,
+					writeTool,
+					editTool,
 					cwd: this._cwd,
 					agentDir: this.settingsManager.getAgentDir(),
 					reviewMode: reviewSettings.reviewMode,

@@ -1100,4 +1100,120 @@ describe("awesome-pi-agent customizations", () => {
 		const expandedText = stripAnsi(expanded.render(160).join("\n"));
 		expect(expandedText).toContain("Get-ChildItem");
 	});
+
+	it("allows background memory review to write AGENTS.md only and denies other paths", async () => {
+		const { runMemoryReview } = await import("../src/core/memory-review.js");
+		const { createMemoryToolDefinition } = await import("../src/core/tools/memory.js");
+		const { createWriteToolDefinition } = await import("../src/core/tools/write.js");
+		const { createReadToolDefinition } = await import("../src/core/tools/read.js");
+		const { fauxAssistantMessage, fauxToolCall } = await import("@earendil-works/pi-ai");
+
+		const projDir = join(tempDir, "review-agents-proj");
+		const agentDir = join(tempDir, "review-agents-agent");
+		mkdirSync(projDir, { recursive: true });
+		mkdirSync(agentDir, { recursive: true });
+
+		const model: any = {
+			id: "mock-review",
+			name: "mock-review",
+			api: "openai-completions",
+			provider: "mock",
+			baseUrl: "http://127.0.0.1:1234/v1",
+			reasoning: false,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 128000,
+			maxTokens: 4096,
+		};
+		let callCount = 0;
+		const streamFn: any = async () => {
+			callCount++;
+			const msg =
+				callCount === 1
+					? fauxAssistantMessage([
+							fauxToolCall("write", { path: "src/evil.ts", content: "bad" }, { id: "tc-bad" }),
+							fauxToolCall("write", { path: "AGENTS.md", content: "# Project\n- Build: npm run build\n" }, { id: "tc-good" }),
+						])
+					: fauxAssistantMessage("Updated AGENTS.md.");
+			return {
+				async *[Symbol.asyncIterator]() {},
+				result: async () => msg,
+			};
+		};
+
+		const result = await runMemoryReview({
+			model,
+			messages: [{ role: "user", content: "How do we build?", timestamp: 1 }],
+			memoryTool: createMemoryToolDefinition(projDir, { getAgentDir: () => agentDir }) as any,
+			readTool: createReadToolDefinition(projDir) as any,
+			writeTool: createWriteToolDefinition(projDir) as any,
+			cwd: projDir,
+			agentDir,
+			reviewMode: "digest",
+			streamFn,
+		});
+
+		expect(result.saved).toBe(true);
+		expect(existsSync(join(projDir, "AGENTS.md"))).toBe(true);
+		expect(readFileSync(join(projDir, "AGENTS.md"), "utf8")).toContain("npm run build");
+		expect(existsSync(join(projDir, "src/evil.ts"))).toBe(false);
+	});
+
+	it("supports cross-project lookup_projects in memory tool", async () => {
+		const { applyMemoryOperations, lookupKnownProjects } = await import("../src/core/memory-store.js");
+		const { createMemoryToolDefinition } = await import("../src/core/tools/memory.js");
+
+		const agentDir = join(tempDir, "lookup-agent");
+		const otherProj = join(tempDir, "godot-retro-racer");
+		const currentProj = join(tempDir, "current-app");
+		mkdirSync(otherProj, { recursive: true });
+		mkdirSync(currentProj, { recursive: true });
+		writeFileSync(join(otherProj, "AGENTS.md"), "# Godot Retro Racer\n- Uses Forward+ and PS1 shader\n", "utf8");
+		applyMemoryOperations("project", [{ action: "add", content: "Export APK via gradle assembleDebug" }], {
+			cwd: otherProj,
+			agentDir,
+		});
+
+		const matches = lookupKnownProjects("godot", { cwd: currentProj, agentDir });
+		expect(matches).toHaveLength(1);
+		expect(matches[0]!.agentsMdContent).toContain("PS1 shader");
+		expect(matches[0]!.lessons).toContain("Export APK via gradle assembleDebug");
+
+		const memoryTool = createMemoryToolDefinition(currentProj, { getAgentDir: () => agentDir });
+		const toolRes = await (memoryTool as any).execute("tc1", {
+			target: "project",
+			operations: [{ action: "lookup_projects", content: "godot" }],
+		});
+		const text = (toolRes.content[0] as { text: string }).text;
+		expect(text).toContain("Godot Retro Racer");
+		expect(text).toContain("Export APK via gradle assembleDebug");
+	});
+
+	it("enables cache warming fallback for custom unpriced providers without promptCache metadata", async () => {
+		const { evaluateCacheWarming, getPromptCacheTtlMs } = await import("@earendil-works/pi-ai");
+
+		const customModel: any = {
+			id: "agy/gemini-4-hydrogen-high",
+			name: "agy/gemini-4-hydrogen-high",
+			api: "openai-completions",
+			provider: "omni",
+			baseUrl: "http://127.0.0.1:20128/v1",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			contextWindow: 1000000,
+			maxTokens: 65536,
+		};
+
+		expect(getPromptCacheTtlMs(customModel, {})).toBe(300_000);
+		expect(getPromptCacheTtlMs(customModel, { cacheRetention: "none" })).toBeUndefined();
+		expect(evaluateCacheWarming(customModel, 2048, "idle")).toMatchObject({
+			economicsAvailable: true,
+			action: "warm",
+		});
+		expect(evaluateCacheWarming(customModel, 512, "idle")).toMatchObject({
+			economicsAvailable: true,
+			action: "stop",
+		});
+	});
 });

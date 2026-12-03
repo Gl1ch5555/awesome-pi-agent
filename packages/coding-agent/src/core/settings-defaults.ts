@@ -83,7 +83,7 @@ export const SETTINGS_DEFAULTS = {
 	},
 	memory: {
 		reviewEnabled: true,
-		nudgeInterval: 10,
+		nudgeInterval: 1,
 		skillReviewMinToolCalls: 3,
 		reviewMode: "auto",
 	},

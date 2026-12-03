@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import type { AgentTool, StreamFn, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import {
 	type AssistantMessage,
@@ -20,7 +22,7 @@ const MAX_REVIEW_ITERATIONS = 4;
 const DIGEST_TAIL_MESSAGES = 24;
 
 const DIGEST_REVIEW_SYSTEM_PROMPT =
-	"You are a background self-improvement reviewer. Inspect the conversation and save only durable, grounded facts via `memory` or reusable procedures/pitfalls via `skill_manage`. If nothing is worth saving, reply 'Nothing to save.' and stop.";
+	"You are a background self-improvement reviewer. Keep project knowledge up to date in `<cwd>/AGENTS.md` (via read/edit/write on AGENTS.md only), save durable global/user facts via `memory`, and only create/patch global skills via `skill_manage` for rare universal cross-project workflows. If nothing is worth saving, reply 'Nothing to save.' and stop.";
 
 export function buildMemoryReviewPrompt(options: {
 	cwd: string;
@@ -28,25 +30,45 @@ export function buildMemoryReviewPrompt(options: {
 	focus?: string;
 	includeSnapshot?: boolean;
 	allowSkillManage?: boolean;
+	allowAgentsMd?: boolean;
 }): string {
+	const agentsMdPath = resolve(options.cwd, "AGENTS.md");
+	const agentsMdExists = existsSync(agentsMdPath);
+	const agentsBlock = options.allowAgentsMd
+		? [
+				`PRIMARY PROJECT STORE — \`${agentsMdPath.replace(/\\/g, "/")}\` (${agentsMdExists ? "exists" : "not created yet"}):`,
+				"  • Store project architecture, key files, build/test/deploy/lint commands, conventions, and repo-specific pitfalls in `AGENTS.md` inside the project root — NOT as global skills.",
+				agentsMdExists
+					? "  • `AGENTS.md` already exists: `read` it first if not already in context, then keep it concise and up to date with `edit` or `write` whenever project facts changed."
+					: "  • If this conversation revealed real project structure, commands, or pitfalls worth remembering for future sessions in this folder, create `AGENTS.md` with `write`.",
+				"  • `write`/`edit` in this review are strictly limited to `<cwd>/AGENTS.md`.",
+				"",
+			].join("\n")
+		: "";
+
 	const routingBlock = [
-		"THREE distinct stores — pick the right one for each fact:",
-		"  • project (memory tool, target='project'): conventions, build/test/deploy/lint commands, architecture invariants, and non-obvious pitfalls for the current repository.",
+		...(agentsBlock ? [agentsBlock] : []),
+		"MEMORY STORES (`memory` tool) — pick ONE store per fact, never duplicate `AGENTS.md`:",
+		"  • project (memory tool, target='project'): only a short 1-2 line pointer/summary if useful for cross-project lookup (never duplicate `AGENTS.md`).",
 		"  • memory (memory tool, target='memory'): facts about the global ENVIRONMENT you operate in — cross-project paths, services, endpoints, and tool quirks.",
 		"  • user (memory tool, target='user'): who the user is — persona, preferences, communication and work style, personal details they revealed, and standing expectations.",
-		"",
-		"One fact goes to ONE store, never duplicated across stores — duplicating bloats files until they hit character limits.",
 		"",
 		"Save only facts GROUNDED in this conversation — a user message or tool result you can point to. Never infer the user's traits, skill level, role, mood or preferences from topic, tone or tools used, and never turn a one-off request into a standing preference unless the user marked it general ('always', 'from now on', 'remember', 'всегда', 'запомни') or stated a standing like/dislike. Write entries as declarative facts ('User prefers concise responses'), not directives ('Always respond concisely'), with no dates or session logs.",
 	].join("\n");
 
-	const allowedList = options.allowSkillManage ? "`memory` and `skill_manage`" : "`memory`";
+	const allowedTools = [
+		"`memory`",
+		...(options.allowAgentsMd ? ["`read`/`edit`/`write` (ONLY on `<cwd>/AGENTS.md` or `SKILL.md`)"] : []),
+		...(options.allowSkillManage ? ["`skill_manage`"] : []),
+	];
+	const allowedList = allowedTools.join(", ");
 	const skillBlock = options.allowSkillManage
 		? [
 				"",
-				"SKILLS (`skill_manage` tool):",
-				"  • If the conversation worked out a non-trivial multi-step workflow, fix, or non-obvious pitfall worth reusing across sessions, save or update a skill via `skill_manage` (patch an existing skill first if one matches, or create a concise new one).",
-				"  • Keep skills actionable (imperative rules + why + verified commands), with no session dates or logs.",
+				"GLOBAL SKILLS (`skill_manage` tool — RARE, universal workflows ONLY):",
+				"  • NEVER create a global skill for project-specific workflows or single-repo fixes (put those in `<cwd>/AGENTS.md`).",
+				"  • Only create/update a global skill if the workflow is genuinely universal and reusable across unrelated projects.",
+				"  • ALWAYS check existing `<available_skills>` first and `patch` an existing skill if one covers the topic — never create duplicate or overlapping global skills.",
 			].join("\n")
 		: "";
 
@@ -153,6 +175,9 @@ export interface RunMemoryReviewOptions {
 	messages: readonly Message[];
 	memoryTool: AgentTool<any>;
 	skillManageTool?: AgentTool<any>;
+	readTool?: AgentTool<any>;
+	writeTool?: AgentTool<any>;
+	editTool?: AgentTool<any>;
 	cwd: string;
 	agentDir: string;
 	reviewMode: MemoryReviewMode;
@@ -202,6 +227,7 @@ export async function runMemoryReview(options: RunMemoryReviewOptions): Promise<
 	const hasSystemPrefix = getCurrentSystemMessage(options.messages) !== undefined;
 	const useCachedPrefix = options.reviewMode === "auto" && hasSystemPrefix;
 
+	const allowAgentsMd = Boolean(options.writeTool || options.editTool);
 	const reviewUserMessage: UserMessage = {
 		role: "user",
 		content: [
@@ -213,6 +239,7 @@ export async function runMemoryReview(options: RunMemoryReviewOptions): Promise<
 					focus: options.focus,
 					includeSnapshot: !useCachedPrefix,
 					allowSkillManage: Boolean(options.skillManageTool),
+					allowAgentsMd,
 				}),
 			},
 		],
@@ -230,6 +257,9 @@ export async function runMemoryReview(options: RunMemoryReviewOptions): Promise<
 		digestTools = [
 			toMemoryToolDeclaration(options.memoryTool),
 			...(options.skillManageTool ? [toMemoryToolDeclaration(options.skillManageTool)] : []),
+			...(options.readTool ? [toMemoryToolDeclaration(options.readTool)] : []),
+			...(options.writeTool ? [toMemoryToolDeclaration(options.writeTool)] : []),
+			...(options.editTool ? [toMemoryToolDeclaration(options.editTool)] : []),
 		];
 		workingMessages = [...buildDigestMessages(options.messages), reviewUserMessage];
 	}
@@ -312,21 +342,65 @@ export async function runMemoryReview(options: RunMemoryReviewOptions): Promise<
 
 		workingMessages.push(assistantMessage);
 
+		const agentsMdTarget = resolve(options.cwd, "AGENTS.md");
+		const skillsRoot = resolve(options.agentDir, "skills");
+		const isAllowedReviewReadPath = (rawPath: unknown): boolean => {
+			if (typeof rawPath !== "string" || !rawPath.trim()) return false;
+			const resolvedPath = resolve(options.cwd, rawPath.trim());
+			if (
+				resolvedPath === agentsMdTarget ||
+				resolvedPath === resolve(options.cwd, "AGENTS.override.md") ||
+				resolvedPath === resolve(options.cwd, "CLAUDE.md")
+			) {
+				return true;
+			}
+			return resolvedPath.startsWith(skillsRoot + "/") || resolvedPath.startsWith(skillsRoot + "\\");
+		};
+		const isAllowedReviewWritePath = (rawPath: unknown): boolean => {
+			if (typeof rawPath !== "string" || !rawPath.trim()) return false;
+			return resolve(options.cwd, rawPath.trim()) === agentsMdTarget;
+		};
+
 		for (const toolCall of toolCalls) {
 			let resultText: string;
 			let isError = false;
-			const targetTool =
-				toolCall.name === options.memoryTool.name
-					? options.memoryTool
-					: options.skillManageTool && toolCall.name === options.skillManageTool.name
-						? options.skillManageTool
-						: undefined;
+			let targetTool: AgentTool<any> | undefined;
+			let denialReason: string | undefined;
+
+			if (toolCall.name === options.memoryTool.name) {
+				targetTool = options.memoryTool;
+			} else if (options.skillManageTool && toolCall.name === options.skillManageTool.name) {
+				targetTool = options.skillManageTool;
+			} else if (options.readTool && toolCall.name === options.readTool.name) {
+				if (isAllowedReviewReadPath(toolCall.arguments?.path)) {
+					targetTool = options.readTool;
+				} else {
+					denialReason = `Background review only allows \`read\` on AGENTS.md or skills under ${skillsRoot}.`;
+				}
+			} else if (options.writeTool && toolCall.name === options.writeTool.name) {
+				if (isAllowedReviewWritePath(toolCall.arguments?.path)) {
+					targetTool = options.writeTool;
+				} else {
+					denialReason = `Background review only allows \`write\` on ${agentsMdTarget}.`;
+				}
+			} else if (options.editTool && toolCall.name === options.editTool.name) {
+				if (isAllowedReviewWritePath(toolCall.arguments?.path)) {
+					targetTool = options.editTool;
+				} else {
+					denialReason = `Background review only allows \`edit\` on ${agentsMdTarget}.`;
+				}
+			}
+
 			if (!targetTool) {
 				isError = true;
-				const allowed = options.skillManageTool
-					? `"${options.memoryTool.name}", "${options.skillManageTool.name}"`
-					: `"${options.memoryTool.name}"`;
-				resultText = `Background review denied non-whitelisted tool "${toolCall.name}". Only ${allowed} allowed here.`;
+				const allowed = [
+					`"${options.memoryTool.name}"`,
+					...(options.skillManageTool ? [`"${options.skillManageTool.name}"`] : []),
+					...(allowAgentsMd ? ['"read"', '"write"', '"edit" (AGENTS.md only)'] : []),
+				].join(", ");
+				resultText =
+					denialReason ??
+					`Background review denied non-whitelisted tool "${toolCall.name}". Only ${allowed} allowed here.`;
 			} else {
 				try {
 					const toolResult = await targetTool.execute(toolCall.id, toolCall.arguments, options.signal);

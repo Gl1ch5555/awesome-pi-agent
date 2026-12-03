@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { getAgentDir } from "../config.ts";
 import { stripBom } from "../utils/text.ts";
@@ -370,4 +370,113 @@ export function formatMemoryPromptSection(options: { cwd: string; agentDir?: str
 	}
 
 	return parts.join("\n\n");
+}
+
+export interface ProjectLookupMatch {
+	projectRoot: string;
+	updatedAt: number;
+	lessons: string[];
+	agentsMdPath?: string;
+	agentsMdContent?: string;
+}
+
+const MAX_PROJECT_LOOKUP_RESULTS = 5;
+const MAX_AGENTS_MD_LOOKUP_CHARS = 4000;
+
+/**
+ * Search known projects (saved `lessons.json` under `agentDir/projects` and pinned `projects.json`)
+ * and read their `AGENTS.md` + project lessons for cross-project recall.
+ */
+export function lookupKnownProjects(
+	query: string,
+	options: { cwd?: string; agentDir?: string } = {},
+): ProjectLookupMatch[] {
+	const agentDir = options.agentDir ?? getAgentDir();
+	const currentRoot = options.cwd ? resolveProjectRoot(options.cwd) : undefined;
+	const byRoot = new Map<string, { projectRoot: string; updatedAt: number; lessons: string[] }>();
+
+	const projectsDir = join(agentDir, "projects");
+	if (existsSync(projectsDir)) {
+		try {
+			for (const entry of readdirSync(projectsDir, { withFileTypes: true })) {
+				if (!entry.isDirectory()) continue;
+				const lessonsPath = join(projectsDir, entry.name, "lessons.json");
+				const parsed = readJsonSafe<Partial<ProjectMemoryFileShape>>(lessonsPath);
+				if (!parsed?.projectRoot || typeof parsed.projectRoot !== "string") continue;
+				const root = canonicalizePath(parsed.projectRoot);
+				const prev = byRoot.get(root);
+				const updatedAt = typeof parsed.updatedAt === "number" ? parsed.updatedAt : 0;
+				const lessons = normalizeEntries(parsed.entries);
+				if (!prev || updatedAt >= prev.updatedAt) {
+					byRoot.set(root, { projectRoot: root, updatedAt, lessons });
+				}
+			}
+		} catch {
+			// Ignore unreadable projects directory
+		}
+	}
+
+	const pinnedPath = join(agentDir, "projects.json");
+	const pinnedRaw = readJsonSafe<{ projects?: Array<{ path?: string }> } | Array<string | { path?: string }>>(pinnedPath);
+	const pinnedList = Array.isArray(pinnedRaw)
+		? pinnedRaw
+		: Array.isArray(pinnedRaw?.projects)
+			? pinnedRaw.projects
+			: [];
+	for (const item of pinnedList) {
+		const rawPath = typeof item === "string" ? item : item?.path;
+		if (typeof rawPath !== "string" || !rawPath.trim()) continue;
+		const root = canonicalizePath(rawPath);
+		if (!byRoot.has(root)) {
+			byRoot.set(root, { projectRoot: root, updatedAt: 0, lessons: [] });
+		}
+	}
+
+	const terms = query
+		.trim()
+		.toLowerCase()
+		.split(/\s+/)
+		.filter(Boolean);
+
+	const matches: ProjectLookupMatch[] = [];
+	for (const item of byRoot.values()) {
+		if (currentRoot && item.projectRoot === currentRoot && terms.length === 0) continue;
+		let agentsMdPath: string | undefined;
+		let agentsMdContent: string | undefined;
+		for (const candidate of ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md"]) {
+			const full = join(item.projectRoot, candidate);
+			if (!existsSync(full)) continue;
+			try {
+				const raw = stripBom(readFileSync(full, "utf-8")).trim();
+				if (raw) {
+					agentsMdPath = full;
+					agentsMdContent =
+						raw.length > MAX_AGENTS_MD_LOOKUP_CHARS
+							? `${raw.slice(0, MAX_AGENTS_MD_LOOKUP_CHARS)}\n…(truncated)`
+							: raw;
+					break;
+				}
+			} catch {
+				// Ignore unreadable file
+			}
+		}
+
+		if (!agentsMdContent && item.lessons.length === 0) continue;
+
+		if (terms.length > 0) {
+			const haystack = `${item.projectRoot}\n${item.lessons.join("\n")}\n${agentsMdContent ?? ""}`.toLowerCase();
+			if (!terms.every((term) => haystack.includes(term))) continue;
+		}
+
+		matches.push({
+			projectRoot: item.projectRoot,
+			updatedAt: item.updatedAt,
+			lessons: item.lessons,
+			...(agentsMdPath ? { agentsMdPath } : {}),
+			...(agentsMdContent ? { agentsMdContent } : {}),
+		});
+	}
+
+	matches.sort((a, b) => b.updatedAt - a.updatedAt);
+	return matches.slice(0, MAX_PROJECT_LOOKUP_RESULTS);
 }

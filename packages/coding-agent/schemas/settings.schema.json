@@ -764,7 +764,7 @@
           "type": "number",
           "minimum": 0,
           "description": "Completed user turns between automatic background memory reviews (0 disables periodic spawns).",
-          "default": 10
+          "default": 1
         },
         "skillReviewMinToolCalls": {
           "type": "number",
