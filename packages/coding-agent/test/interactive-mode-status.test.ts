@@ -1518,4 +1518,22 @@ describe("InteractiveMode.showLoadedResources", () => {
 		expect(output).toContain("[Skill warnings]");
 		expect(output).not.toContain("[Skills]");
 	});
+
+	test("shows Read indicator for context files even when agent-pack tuiStyle hides full resource listing", () => {
+		const cwd = "/tmp/project";
+		const fakeThis = createShowLoadedResourcesThis({
+			quietStartup: false,
+			cwd,
+			contextFiles: [{ path: path.join(cwd, "CLAUDE.md"), content: "line 1\nline 2\nline 3" }],
+		});
+		fakeThis.settingsManager.getTuiStyle = () => "claude-code";
+
+		(InteractiveMode as any).prototype.showLoadedResources.call(fakeThis, {
+			force: false,
+		});
+
+		const output = renderAll(fakeThis.loadedResourcesContainer).replace(/\x1b\[[0-9;]*m/g, "");
+		expect(output).toContain("✓ Read CLAUDE.md");
+		expect(output).not.toContain("[Skills]");
+	});
 });

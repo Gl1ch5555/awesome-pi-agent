@@ -558,6 +558,28 @@ Content`,
 			consoleError.mockRestore();
 		});
 
+		it("should discover context files from other coding agents (GEMINI.md, .claude/CLAUDE.md, .github/copilot-instructions.md, .cursorrules)", async () => {
+			const cases: Array<{ relPath: string; content: string }> = [
+				{ relPath: ".claude/CLAUDE.md", content: "Claude subdir instructions" },
+				{ relPath: "GEMINI.md", content: "Gemini instructions" },
+				{ relPath: "OPENCODE.md", content: "OpenCode instructions" },
+				{ relPath: "KIRO.md", content: "Kiro instructions" },
+				{ relPath: ".github/copilot-instructions.md", content: "Copilot instructions" },
+				{ relPath: ".cursorrules", content: "Cursor rules" },
+				{ relPath: ".windsurfrules", content: "Windsurf rules" },
+				{ relPath: ".clinerules", content: "Cline rules" },
+			];
+			for (const testCase of cases) {
+				const dir = join(tempDir, `case-${testCase.relPath.replace(/[^a-z0-9]/gi, "_")}`);
+				mkdirSync(join(dir, ".."), { recursive: true });
+				const fullPath = join(dir, testCase.relPath);
+				mkdirSync(join(fullPath, ".."), { recursive: true });
+				writeFileSync(fullPath, testCase.content);
+				const files = loadProjectContextFiles({ cwd: dir, agentDir: join(tempDir, "empty-agent") });
+				expect(files).toEqual([{ path: fullPath, content: testCase.content }]);
+			}
+		});
+
 		it("should skip context file discovery when noContextFiles is true", async () => {
 			writeFileSync(join(cwd, "AGENTS.override.md"), "# Override Guidelines\n\nBe helpful.");
 			writeFileSync(join(cwd, "AGENTS.md"), "# Project Guidelines\n\nBe helpful.");

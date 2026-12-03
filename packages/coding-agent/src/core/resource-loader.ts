@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { detectCapabilities, getTerminalColorMode, type TerminalColorMode } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { APP_NAME, CONFIG_DIR_NAME } from "../config.ts";
@@ -209,9 +209,29 @@ function resolvePromptInput(input: string | undefined, description: string): str
 	return input;
 }
 
+export const CONTEXT_FILE_CANDIDATES = [
+	"AGENTS.override.md",
+	"AGENTS.md",
+	"AGENTS.MD",
+	"CLAUDE.md",
+	"CLAUDE.MD",
+	"CLAUDE.local.md",
+	".claude/CLAUDE.md",
+	"GEMINI.md",
+	"GEMINI.MD",
+	".gemini/GEMINI.md",
+	"OPENCODE.md",
+	"KIRO.md",
+	"COPILOT.md",
+	".github/copilot-instructions.md",
+	"CURSOR.md",
+	".cursorrules",
+	".windsurfrules",
+	".clinerules",
+] as const;
+
 function loadContextFileFromDir(dir: string): { path: string; content: string } | null {
-	const candidates = ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md", "CLAUDE.MD"];
-	for (const filename of candidates) {
+	for (const filename of CONTEXT_FILE_CANDIDATES) {
 		const filePath = join(dir, filename);
 		if (existsSync(filePath)) {
 			try {
@@ -254,7 +274,7 @@ function findShadowedContextFile(cwd: string): string | undefined {
 	// submodule's gitdir has no `commondir`, so it lands under `.git/modules`.
 	if (!pathsEqual(canonicalizePath(join(mainRepoRoot, ".git")), commonGitDir)) return undefined;
 	const worktreeContextFile = loadContextFileFromDir(worktreeRoot);
-	return worktreeContextFile ? join(mainRepoRoot, basename(worktreeContextFile.path)) : undefined;
+	return worktreeContextFile ? join(mainRepoRoot, relative(worktreeRoot, worktreeContextFile.path)) : undefined;
 }
 
 export function loadProjectContextFiles(options: {
@@ -285,7 +305,10 @@ export function loadProjectContextFiles(options: {
 		const isShadowed =
 			shadowedContextFile !== undefined &&
 			contextFile !== null &&
-			pathsEqual(join(canonicalizePath(currentDir), basename(contextFile.path)), shadowedContextFile);
+			pathsEqual(
+				join(canonicalizePath(currentDir), relative(currentDir, contextFile.path)),
+				shadowedContextFile,
+			);
 		if (contextFile && !isShadowed && !seenPaths.has(contextFile.path)) {
 			ancestorContextFiles.unshift(contextFile);
 			seenPaths.add(contextFile.path);

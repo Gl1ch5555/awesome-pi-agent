@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
 import type { AgentSession, AgentSessionEvent } from "../../core/agent-session.ts";
@@ -460,6 +460,16 @@ export class PiWebServer {
 			id: m.id,
 			name: m.name,
 		}));
+		const loadedContextFiles = this.session.resourceLoader.getAgentsFiles().agentsFiles.map((f) => {
+			const rel = relative(cwd, f.path);
+			const displayPath = rel && !rel.startsWith("..") && !rel.startsWith("/") ? rel.replace(/\\/g, "/") : f.path;
+			return {
+				path: f.path,
+				displayPath,
+				name: basename(f.path),
+				lines: f.content ? f.content.split(/\r?\n/).length : 0,
+			};
+		});
 		const loadedSkills = this.session.resourceLoader.getSkills().skills.map((s) => ({
 			name: s.name,
 			description: s.description,
@@ -489,6 +499,7 @@ export class PiWebServer {
 			theme: this.session.settingsManager.getTheme(),
 			themeAccent: this.session.settingsManager.getThemeAccent(),
 			contextUsage: this.session.getContextUsage(),
+			contextFiles: loadedContextFiles,
 			messages: this.session.messages,
 			...(includeSessions ? { sessions } : {}),
 			skills: loadedSkills,

@@ -1726,7 +1726,7 @@ export class InteractiveMode {
 
 	private shouldShowStartupDetails(): boolean {
 		if (this.options.verbose === true) return true;
-		const style = this.settingsManager.getTuiStyle();
+		const style = this.settingsManager.getTuiStyle?.() ?? "native";
 		if (
 			style === "claude-code" ||
 			style === "codex-cli" ||
@@ -2088,8 +2088,12 @@ export class InteractiveMode {
 		this.loadedResourcesContainer.clear();
 
 		const showListing = options?.force || this.shouldShowStartupDetails();
+		const showContextReadBadge =
+			!showListing &&
+			this.settingsManager.getQuietStartup() === false &&
+			this.options.verbose !== true;
 		const showDiagnostics = showListing || options?.showDiagnosticsWhenQuiet === true;
-		if (!showListing && !showDiagnostics) {
+		if (!showListing && !showContextReadBadge && !showDiagnostics) {
 			return;
 		}
 
@@ -2153,25 +2157,52 @@ export class InteractiveMode {
 			}
 		}
 
-		if (showListing) {
+		if (showListing || showContextReadBadge) {
 			const systemPromptSource = this.session.resourceLoader.getSystemPromptSource();
-			const contextFiles = [
+			const contextFiles: Array<{ path: string; content?: string }> = [
 				...(systemPromptSource ? [systemPromptSource] : []),
 				...this.session.resourceLoader.getAppendSystemPromptSources(),
 				...this.session.resourceLoader.getAgentsFiles().agentsFiles,
 			];
 			if (contextFiles.length > 0) {
-				this.loadedResourcesContainer.addChild(new Spacer(1));
+				if (showListing) {
+					this.loadedResourcesContainer.addChild(new Spacer(1));
+				}
+				const formatContextLineSuffix = (file: { path: string; content?: string }): string =>
+					typeof file.content === "string"
+						? ` (${file.content.split(/\r?\n/).length} lines)`
+						: "";
 				const contextList = () =>
-					contextFiles.map((f) => theme.fg("dim", `  ${this.formatDisplayPath(f.path)}`)).join("\n");
+					contextFiles
+						.map(
+							(f) =>
+								`${theme.fg("success", "  ✓ ")}${theme.fg("muted", "Read ")}${theme.fg("dim", `${this.formatDisplayPath(f.path)}${formatContextLineSuffix(f)}`)}`,
+						)
+						.join("\n");
+				const contextCompactLabels = () =>
+					contextFiles
+						.map((contextFile) => this.formatContextPath(contextFile.path).trim())
+						.filter((item) => item.length > 0)
+						.join(", ");
 				const contextCompactList = () =>
-					formatCompactList(
-						contextFiles.map((contextFile) => this.formatContextPath(contextFile.path)),
-						{ sort: false },
+					`${theme.fg("success", "  ✓ ")}${theme.fg("muted", "Read ")}${theme.fg("dim", contextCompactLabels())}`;
+				if (showListing) {
+					addLoadedSection("Context", contextCompactList, contextList);
+				} else {
+					const compactBadge = new ExpandableText(
+						contextCompactList,
+						contextList,
+						this.getStartupExpansionState(),
+						0,
+						0,
 					);
-				addLoadedSection("Context", contextCompactList, contextList);
+					this.loadedResourcesContainer.addChild(compactBadge);
+					this.loadedResourcesContainer.addChild(new Spacer(1));
+				}
 			}
+		}
 
+		if (showListing) {
 			const skills = skillsResult.skills;
 			if (skills.length > 0) {
 				const groups = this.buildScopeGroups(

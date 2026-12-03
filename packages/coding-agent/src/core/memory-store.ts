@@ -443,7 +443,26 @@ export function lookupKnownProjects(
 		if (currentRoot && item.projectRoot === currentRoot && terms.length === 0) continue;
 		let agentsMdPath: string | undefined;
 		let agentsMdContent: string | undefined;
-		for (const candidate of ["AGENTS.override.md", "AGENTS.md", "AGENTS.MD", "CLAUDE.md"]) {
+		for (const candidate of [
+			"AGENTS.override.md",
+			"AGENTS.md",
+			"AGENTS.MD",
+			"CLAUDE.md",
+			"CLAUDE.MD",
+			"CLAUDE.local.md",
+			".claude/CLAUDE.md",
+			"GEMINI.md",
+			"GEMINI.MD",
+			".gemini/GEMINI.md",
+			"OPENCODE.md",
+			"KIRO.md",
+			"COPILOT.md",
+			".github/copilot-instructions.md",
+			"CURSOR.md",
+			".cursorrules",
+			".windsurfrules",
+			".clinerules",
+		]) {
 			const full = join(item.projectRoot, candidate);
 			if (!existsSync(full)) continue;
 			try {

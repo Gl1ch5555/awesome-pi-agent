@@ -868,6 +868,132 @@ button[data-pi-thinking-off="1"] {
 </script>
 `;
 
+const CONTEXT_FILES_BANNER_SNIPPET = `
+<style>
+#pi-context-banner{display:none;max-width:768px;width:calc(100% - 24px);margin:8px auto 0;padding:7px 11px;border-radius:8px;border:1px solid var(--pi-border,rgba(255,255,255,.08));background:rgba(255,255,255,.025);color:var(--pi-muted,#a1a1aa);font-size:12px;line-height:1.4;cursor:pointer;user-select:none;flex:none}
+#pi-context-banner.visible{display:block}
+#pi-context-banner:hover{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.14)}
+.pi-ctx-row{display:flex;align-items:center;gap:7px;min-width:0}
+.pi-ctx-check{color:#34d399;flex:none;display:inline-flex}
+.pi-ctx-label{color:var(--pi-text,#f4f4f5);font-weight:500;flex:none}
+.pi-ctx-files{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--pi-muted,#a1a1aa);flex:1;min-width:0}
+.pi-ctx-chev{flex:none;opacity:.65;transition:transform .15s}
+#pi-context-banner.expanded .pi-ctx-chev{transform:rotate(180deg)}
+.pi-ctx-details{display:none;margin-top:6px;padding-top:6px;border-top:1px solid var(--pi-border,rgba(255,255,255,.08));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--pi-muted,#a1a1aa)}
+#pi-context-banner.expanded .pi-ctx-details{display:block}
+.pi-ctx-item{display:flex;justify-content:space-between;gap:12px;padding:1px 0}
+.pi-ctx-item-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pi-ctx-item-lines{flex:none;opacity:.75}
+</style>
+<script>
+(() => {
+  if (window.__piCtxBannerInit) return;
+  window.__piCtxBannerInit = true;
+  let lastFiles = [];
+  let expanded = false;
+
+  function ensureBanner() {
+    let el = document.getElementById('pi-context-banner');
+    if (el) return el;
+    const main =
+      document.querySelector('main') ||
+      document.querySelector('#root > div > div.flex-1') ||
+      document.querySelector('#root .flex-1.flex-col');
+    if (!main) return null;
+    el = document.createElement('div');
+    el.id = 'pi-context-banner';
+    el.title = 'Нажмите, чтобы показать полные пути файлов контекста';
+    el.addEventListener('click', () => {
+      expanded = !expanded;
+      el.classList.toggle('expanded', expanded);
+    });
+    const scrollArea = main.querySelector('.overflow-y-auto');
+    if (scrollArea && scrollArea.parentElement) {
+      scrollArea.parentElement.insertBefore(el, scrollArea);
+    } else {
+      main.prepend(el);
+    }
+    return el;
+  }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function renderBanner(files) {
+    lastFiles = Array.isArray(files) ? files : [];
+    const el = ensureBanner();
+    if (!el) return;
+    if (lastFiles.length === 0) {
+      el.classList.remove('visible');
+      return;
+    }
+    const summary = lastFiles.map((f) => f.displayPath + (f.lines ? ' (' + f.lines + ' стр.)' : '')).join(', ');
+    const detailsHtml = lastFiles.map((f) =>
+      '<div class="pi-ctx-item"><span class="pi-ctx-item-path">' + esc(f.path) + '</span><span class="pi-ctx-item-lines">' + (f.lines ? f.lines + ' lines' : '') + '</span></div>'
+    ).join('');
+    el.innerHTML =
+      '<div class="pi-ctx-row">' +
+        '<span class="pi-ctx-check"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>' +
+        '<span class="pi-ctx-label">Прочитан контекст:</span>' +
+        '<span class="pi-ctx-files">' + esc(summary) + '</span>' +
+        '<span class="pi-ctx-chev"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg></span>' +
+      '</div>' +
+      '<div class="pi-ctx-details">' + detailsHtml + '</div>';
+    el.classList.add('visible');
+    el.classList.toggle('expanded', expanded);
+  }
+
+  async function refreshContextFiles() {
+    try {
+      const r = await fetch('/api/state?includeSessions=0');
+      if (!r.ok) return;
+      const data = await r.json();
+      if (data && Array.isArray(data.contextFiles)) {
+        renderBanner(data.contextFiles);
+      }
+    } catch {}
+  }
+
+  const origFetch = window.fetch;
+  window.fetch = async function(...args) {
+    const res = await origFetch.apply(this, args);
+    try {
+      const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+      if (url.includes('/api/state')) {
+        res.clone().json().then((d) => {
+          if (d && Array.isArray(d.contextFiles)) renderBanner(d.contextFiles);
+        }).catch(() => {});
+      } else if (url.includes('/api/session/new') || url.includes('/api/session/switch') || url.includes('/api/cwd')) {
+        setTimeout(refreshContextFiles, 120);
+      }
+    } catch {}
+    return res;
+  };
+
+  try {
+    const es = new EventSource('/api/events');
+    es.addEventListener('message', (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg && (msg.type === 'session_switched' || msg.type === 'state_changed')) {
+          setTimeout(refreshContextFiles, 80);
+        }
+      } catch {}
+    });
+  } catch {}
+
+  const mo = new MutationObserver(() => {
+    if (lastFiles.length > 0 && !document.getElementById('pi-context-banner')) {
+      renderBanner(lastFiles);
+    }
+  });
+  mo.observe(document.body, { childList: true, subtree: true });
+  setTimeout(refreshContextFiles, 150);
+})();
+</script>
+`;
+
 export function renderWebUiHtml(): string {
-	return WEB_UI_HTML.replace("</body>", () => `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}</body>`);
+	return WEB_UI_HTML.replace("</body>", () => `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}${CONTEXT_FILES_BANNER_SNIPPET}</body>`);
 }
