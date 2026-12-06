@@ -1358,5 +1358,40 @@ describe("awesome-pi-agent customizations", () => {
 		expect(toolRes.isError).toBeUndefined();
 		expect((toolRes.content[0] as { text: string }).text).toContain("[Architect: cloud/architect-pro]");
 		expect(calls[2]!.context.tools).toBeUndefined();
+
+		// Custom append prompts for improver & advisor + cloud-sync inclusion
+		const { writeArchitectCustomPrompt } = await import("../src/core/architect.js");
+		const { applyRemoteSyncBundle, collectLocalSyncBundle } = await import("../src/core/cloud-sync.js");
+		const agentDir = join(tempDir, "agent-dir");
+		writeArchitectCustomPrompt("improver", "Always prefer Godot 4.3 typed signals.", agentDir);
+		writeArchitectCustomPrompt("advisor", "Never suggest deprecated PhysicsServer calls.", agentDir);
+
+		await improvePromptWithArchitect({
+			userPrompt: "add skidmarks",
+			cwd: tempDir,
+			agentDir,
+			modelRuntime: fakeRuntime,
+			settingsManager: sm,
+		});
+		expect(calls[3]!.context.systemPrompt).toContain("Always prefer Godot 4.3 typed signals.");
+
+		await consultArchitect({
+			question: "How to emit skidmark decals?",
+			cwd: tempDir,
+			agentDir,
+			modelRuntime: fakeRuntime,
+			settingsManager: sm,
+		});
+		expect(calls[4]!.context.systemPrompt).toContain("Never suggest deprecated PhysicsServer calls.");
+
+		const bundle = collectLocalSyncBundle(agentDir);
+		expect(bundle.architectPrompts?.["improver.md"]?.content).toContain("Always prefer Godot 4.3 typed signals.");
+		expect(bundle.architectPrompts?.["advisor.md"]?.content).toContain("Never suggest deprecated PhysicsServer calls.");
+
+		const restoredDir = join(tempDir, "restored-agent-dir");
+		applyRemoteSyncBundle(bundle, restoredDir);
+		expect(readFileSync(join(restoredDir, "architect", "improver.md"), "utf8")).toContain(
+			"Always prefer Godot 4.3 typed signals.",
+		);
 	});
 });

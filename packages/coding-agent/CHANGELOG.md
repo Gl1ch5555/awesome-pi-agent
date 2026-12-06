@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.11] - 2026-12-06
+
+### Added
+
+- **Custom Architect Append Prompts (`architect`, `/settings`, `/sync`):** Added user-editable custom system instructions for both the prompt improver (`~/.pi-awesome/agent/architect/improver.md`) and architect advisor/planner (`~/.pi-awesome/agent/architect/advisor.md`), editable directly as files or in `/settings` (`Custom improver prompt` / `Custom advisor prompt`), and synced automatically across devices via `/sync` (`architectPrompts`).
+
 ## [1.6.10] - 2026-12-06
 
 ### Improved

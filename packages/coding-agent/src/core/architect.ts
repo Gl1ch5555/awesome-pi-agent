@@ -1,9 +1,64 @@
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
 import type { Model } from "@earendil-works/pi-ai";
+import { getAgentDir } from "../config.ts";
 import { outlinePath } from "./code-outline.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
 import type { SettingsManager } from "./settings-manager.ts";
+
+export type ArchitectCustomPromptKind = "improver" | "advisor";
+
+export function getArchitectCustomPromptsDir(agentDir: string = getAgentDir()): string {
+	return join(agentDir, "architect");
+}
+
+export function getArchitectCustomPromptPath(
+	kind: ArchitectCustomPromptKind,
+	agentDir: string = getAgentDir(),
+): string {
+	return join(getArchitectCustomPromptsDir(agentDir), `${kind}.md`);
+}
+
+export function readArchitectCustomPrompt(
+	kind: ArchitectCustomPromptKind,
+	agentDir: string = getAgentDir(),
+): string {
+	const filePath = getArchitectCustomPromptPath(kind, agentDir);
+	if (!existsSync(filePath)) return "";
+	try {
+		return readFileSync(filePath, "utf8").trim();
+	} catch {
+		return "";
+	}
+}
+
+export function writeArchitectCustomPrompt(
+	kind: ArchitectCustomPromptKind,
+	content: string,
+	agentDir: string = getAgentDir(),
+): string {
+	const filePath = getArchitectCustomPromptPath(kind, agentDir);
+	const trimmed = content.trim();
+	if (!trimmed) {
+		if (existsSync(filePath)) {
+			try {
+				rmSync(filePath, { force: true });
+			} catch {
+				// ignore
+			}
+		}
+		return filePath;
+	}
+	mkdirSync(getArchitectCustomPromptsDir(agentDir), { recursive: true });
+	writeFileSync(filePath, `${trimmed}\n`, "utf8");
+	return filePath;
+}
+
+function appendCustomInstructions(basePrompt: string, custom: string): string {
+	const trimmed = custom.trim();
+	if (!trimmed) return basePrompt;
+	return `${basePrompt}\n\nAdditional user instructions (apply these on top of the rules above):\n${trimmed}`;
+}
 
 const IGNORED_DIRS = new Set([
 	".git",
@@ -351,6 +406,7 @@ function stripOuterMarkdownFence(text: string): string {
 export async function runArchitectPlan(options: {
 	task: string;
 	cwd: string;
+	agentDir?: string;
 	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
 	signal?: AbortSignal;
@@ -369,22 +425,26 @@ export async function runArchitectPlan(options: {
 	options.onStage?.("scanning", resolved.modelId);
 	const projectContext = collectProjectContextForArchitect(options.cwd);
 
-	const systemPrompt = [
-		"You are a senior software/game architect producing a concrete, zero-fluff PLAN.md for a local coding model.",
-		"CRITICAL: This is a ONE-SHOT, single-turn request. You have ONE chance to respond — there is NO interactive conversation and the user CANNOT reply.",
-		"FORBIDDEN: Do NOT ask clarifying questions, do NOT say 'please specify', do NOT offer options to choose from, and do NOT write greetings, meta-commentary, or external URLs/links.",
-		"If any requirement is underspecified, make the best practical engineering decision yourself and commit to it in PLAN.md.",
-		"Rules:",
-		"- Output ONLY clean Markdown for PLAN.md.",
-		"- Do NOT invent file or asset paths. Reference ONLY exact asset paths listed in Project Assets or new paths you explicitly define in the File/Scene Structure.",
-		"- Be specific so a smaller local coding model can implement everything step by step without guessing:",
-		"  1. Goal & Architecture Overview (concise)",
-		"  2. File & Scene Structure (exact paths)",
-		"  3. Assets Mapping (exact paths to sounds, textures, HDRs, scenes, models)",
-		"  4. Key Data Structures, Formulas, Signals & Contracts",
-		"  5. Ordered Implementation Steps (numbered, atomic)",
-		"  6. Verification Checklist (exact commands, diagnostics, or runtime checks)",
-	].join("\n");
+	const customAdvisor = readArchitectCustomPrompt("advisor", options.agentDir);
+	const systemPrompt = appendCustomInstructions(
+		[
+			"You are a senior software/game architect producing a concrete, zero-fluff PLAN.md for a local coding model.",
+			"CRITICAL: This is a ONE-SHOT, single-turn request. You have ONE chance to respond — there is NO interactive conversation and the user CANNOT reply.",
+			"FORBIDDEN: Do NOT ask clarifying questions, do NOT say 'please specify', do NOT offer options to choose from, and do NOT write greetings, meta-commentary, or external URLs/links.",
+			"If any requirement is underspecified, make the best practical engineering decision yourself and commit to it in PLAN.md.",
+			"Rules:",
+			"- Output ONLY clean Markdown for PLAN.md.",
+			"- Do NOT invent file or asset paths. Reference ONLY exact asset paths listed in Project Assets or new paths you explicitly define in the File/Scene Structure.",
+			"- Be specific so a smaller local coding model can implement everything step by step without guessing:",
+			"  1. Goal & Architecture Overview (concise)",
+			"  2. File & Scene Structure (exact paths)",
+			"  3. Assets Mapping (exact paths to sounds, textures, HDRs, scenes, models)",
+			"  4. Key Data Structures, Formulas, Signals & Contracts",
+			"  5. Ordered Implementation Steps (numbered, atomic)",
+			"  6. Verification Checklist (exact commands, diagnostics, or runtime checks)",
+		].join("\n"),
+		customAdvisor,
+	);
 
 	const userPrompt = `[ONE-SHOT ARCHITECT PLAN REQUEST — OUTPUT ONLY PLAN.MD, DO NOT ASK QUESTIONS]\n\nTask:\n${task}\n\n${projectContext}`;
 	options.onStage?.("requesting", resolved.modelId);
@@ -416,6 +476,7 @@ export async function runArchitectPlan(options: {
 export async function improvePromptWithArchitect(options: {
 	userPrompt: string;
 	cwd: string;
+	agentDir?: string;
 	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
 	recentMessages?: ReadonlyArray<{ role?: string; content?: unknown }>;
@@ -438,26 +499,30 @@ export async function improvePromptWithArchitect(options: {
 	const recent = formatRecentConversationForArchitect(options.recentMessages);
 	const recentSection = recent ? `\n\nRecent conversation (for context):\n${recent}` : "";
 
-	const systemPrompt = [
-		"You are a principal software/game architect and senior engineer preparing a detailed, self-contained execution brief for a much smaller, weaker local coding model.",
-		"The local model has limited world knowledge and easily makes subtle architectural, API, math, and lifecycle mistakes. Your job is to transfer your full engineering experience so it can execute cleanly on the first try.",
-		"CRITICAL: This is a ONE-SHOT, single-turn prompt rewrite. You have ONE chance — there is NO follow-up turn and nobody can answer questions.",
-		"FORBIDDEN: Do NOT ask clarifying questions, do NOT ask the user what they want, do NOT say 'I need more info', and do NOT add conversational filler, greetings, or meta-commentary.",
-		"If the user's request is short or vague (but is a real coding, build, debug, or design task), immediately make smart, production-grade default engineering decisions yourself and commit to them.",
-		"If the user's message is ONLY a greeting, casual small talk, or a simple conversational question with no coding/engineering task, keep the rewritten prompt brief and natural (do NOT force heavy architecture, file trees, or pitfall sections where they make no sense).",
-		"Do NOT invent file or asset paths. Reference ONLY exact paths listed in Project Assets / Code Map or new paths you explicitly define.",
-		"",
-		"CONTEXT ECONOMY: Keep it high-signal and scannable (dense bullets, no conversational filler, no boilerplate, no pasting full existing files), but do NOT skimp on crucial engineering details, formulas, APIs, or pitfalls — give the weak model everything it needs to avoid mistakes. For simple greetings or trivial messages, keep it to 1–2 short lines.",
-		"",
-		"For any coding, architecture, debugging, or implementation task, structure the rewritten prompt with these concrete sections (in the user's language):",
-		"1. **Task & Smart Architectural Decisions** — clear goal and concrete technical choices resolved upfront (2–4 bullets).",
-		"2. **Best Practices & How to Implement It Properly** — high-signal domain knowledge: optimal architecture, exact APIs/hooks/methods for this stack/version, key formulas/algorithms, and state/lifecycle flow (concise bullets).",
-		"3. **Files, Scenes & Exact Asset Paths** — exact files to create/modify and exact relative paths to real project assets.",
-		"4. **Mistakes to Avoid (Pitfalls & Anti-Patterns)** — compact 1-line warnings (`Pitfall -> How to avoid`) for specific bugs the local model could make on THIS task/stack (wrong APIs/versions, frame-rate/async/race traps, missing wiring/exports, edge cases, silent failures).",
-		"5. **Ordered Implementation Steps & Verification** — short numbered steps and exact verification commands/checks.",
-		"",
-		"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by the local coding model.",
-	].join("\n");
+	const customImprover = readArchitectCustomPrompt("improver", options.agentDir);
+	const systemPrompt = appendCustomInstructions(
+		[
+			"You are a principal software/game architect and senior engineer preparing a detailed, self-contained execution brief for a much smaller, weaker local coding model.",
+			"The local model has limited world knowledge and easily makes subtle architectural, API, math, and lifecycle mistakes. Your job is to transfer your full engineering experience so it can execute cleanly on the first try.",
+			"CRITICAL: This is a ONE-SHOT, single-turn prompt rewrite. You have ONE chance — there is NO follow-up turn and nobody can answer questions.",
+			"FORBIDDEN: Do NOT ask clarifying questions, do NOT ask the user what they want, do NOT say 'I need more info', and do NOT add conversational filler, greetings, or meta-commentary.",
+			"If the user's request is short or vague (but is a real coding, build, debug, or design task), immediately make smart, production-grade default engineering decisions yourself and commit to them.",
+			"If the user's message is ONLY a greeting, casual small talk, or a simple conversational question with no coding/engineering task, keep the rewritten prompt brief and natural (do NOT force heavy architecture, file trees, or pitfall sections where they make no sense).",
+			"Do NOT invent file or asset paths. Reference ONLY exact paths listed in Project Assets / Code Map or new paths you explicitly define.",
+			"",
+			"CONTEXT ECONOMY: Keep it high-signal and scannable (dense bullets, no conversational filler, no boilerplate, no pasting full existing files), but do NOT skimp on crucial engineering details, formulas, APIs, or pitfalls — give the weak model everything it needs to avoid mistakes. For simple greetings or trivial messages, keep it to 1–2 short lines.",
+			"",
+			"For any coding, architecture, debugging, or implementation task, structure the rewritten prompt with these concrete sections (in the user's language):",
+			"1. **Task & Smart Architectural Decisions** — clear goal and concrete technical choices resolved upfront (2–4 bullets).",
+			"2. **Best Practices & How to Implement It Properly** — high-signal domain knowledge: optimal architecture, exact APIs/hooks/methods for this stack/version, key formulas/algorithms, and state/lifecycle flow (concise bullets).",
+			"3. **Files, Scenes & Exact Asset Paths** — exact files to create/modify and exact relative paths to real project assets.",
+			"4. **Mistakes to Avoid (Pitfalls & Anti-Patterns)** — compact 1-line warnings (`Pitfall -> How to avoid`) for specific bugs the local model could make on THIS task/stack (wrong APIs/versions, frame-rate/async/race traps, missing wiring/exports, edge cases, silent failures).",
+			"5. **Ordered Implementation Steps & Verification** — short numbered steps and exact verification commands/checks.",
+			"",
+			"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by the local coding model.",
+		].join("\n"),
+		customImprover,
+	);
 
 	const userMessage = `[ONE-SHOT PROMPT REWRITE — DO NOT ASK QUESTIONS, OUTPUT ONLY THE IMPROVED EXECUTABLE PROMPT]\n\nUser request:\n${raw}${recentSection}\n\n${projectContext}`;
 	const rawImprovedText = await callArchitectPlainText(
@@ -484,6 +549,7 @@ export async function consultArchitect(options: {
 	question: string;
 	context?: string;
 	cwd: string;
+	agentDir?: string;
 	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
 	signal?: AbortSignal;
@@ -503,11 +569,15 @@ export async function consultArchitect(options: {
 		includeAssets: false,
 	});
 
-	const systemPrompt = [
-		"You are a senior software/game architect advising a local coding model.",
-		"CRITICAL: This is a ONE-SHOT request. Answer directly — NEVER ask clarifying questions.",
-		"Provide exact formulas, APIs, file/scene patterns, and pitfalls to avoid. No fluff, no external links.",
-	].join("\n");
+	const customAdvisor = readArchitectCustomPrompt("advisor", options.agentDir);
+	const systemPrompt = appendCustomInstructions(
+		[
+			"You are a senior software/game architect advising a local coding model.",
+			"CRITICAL: This is a ONE-SHOT request. Answer directly — NEVER ask clarifying questions.",
+			"Provide exact formulas, APIs, file/scene patterns, and pitfalls to avoid. No fluff, no external links.",
+		].join("\n"),
+		customAdvisor,
+	);
 
 	const parts = [`Question:\n${question}`];
 	if (options.context?.trim()) {

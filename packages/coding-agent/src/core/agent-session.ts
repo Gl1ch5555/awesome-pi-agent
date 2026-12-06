@@ -2362,6 +2362,7 @@ export class AgentSession {
 				const improved = await improvePromptWithArchitect({
 					userPrompt: expandedText,
 					cwd: this._cwd,
+					agentDir: this.settingsManager.getAgentDir(),
 					modelRuntime: this._modelRuntime,
 					settingsManager: this.settingsManager,
 					recentMessages: this.agent.state.messages,
@@ -3956,6 +3957,7 @@ export class AgentSession {
 							consultArchitect({
 								...req,
 								cwd: this._cwd,
+								agentDir: this.settingsManager.getAgentDir(),
 								modelRuntime: this._modelRuntime,
 								settingsManager: this.settingsManager,
 								signal,
@@ -4005,6 +4007,7 @@ export class AgentSession {
 			const res = await runArchitectPlan({
 				task,
 				cwd: this._cwd,
+				agentDir: this.settingsManager.getAgentDir(),
 				modelRuntime: this._modelRuntime,
 				settingsManager: this.settingsManager,
 				signal: options?.signal,

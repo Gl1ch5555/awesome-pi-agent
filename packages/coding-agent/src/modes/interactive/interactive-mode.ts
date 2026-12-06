@@ -77,6 +77,11 @@ import {
 	detectCacheMiss,
 } from "../../core/cache-stats.ts";
 import { formatCacheWarmingStatus, formatCacheWarmingUsage } from "../../core/cache-warmer.ts";
+import {
+	getArchitectCustomPromptPath,
+	readArchitectCustomPrompt,
+	writeArchitectCustomPrompt,
+} from "../../core/architect.ts";
 import { readSyncState, syncAutoOnStartup, syncBidirectional, syncPull, syncPush } from "../../core/cloud-sync.ts";
 import { findExtensionStackMatches, recordCrash, takeUnnotifiedCrash } from "../../core/crash-log.ts";
 import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "../../core/defaults.ts";
@@ -5716,6 +5721,12 @@ export class InteractiveMode {
 					codemodeEnabled: this.settingsManager.getCodemodeEnabled(),
 					questionsEnabled: this.settingsManager.getQuestionsEnabled(),
 					architect: this.settingsManager.getArchitectSettings(),
+					architectCustomPrompts: {
+						improver: readArchitectCustomPrompt("improver", this.settingsManager.getAgentDir()),
+						advisor: readArchitectCustomPrompt("advisor", this.settingsManager.getAgentDir()),
+						improverPath: getArchitectCustomPromptPath("improver", this.settingsManager.getAgentDir()),
+						advisorPath: getArchitectCustomPromptPath("advisor", this.settingsManager.getAgentDir()),
+					},
 					availableModels: this.session.modelRuntime.getAvailableSnapshot().map((m) => ({
 						value: `${m.provider}/${m.id}`,
 						label: `${m.provider}/${m.id}`,
@@ -5985,6 +5996,15 @@ export class InteractiveMode {
 						} else if (patch.forceAdvisor !== undefined) {
 							this.showStatus(`Force architect advisor: ${patch.forceAdvisor ? "on" : "off"}`);
 						}
+						this.triggerAutoSyncPush();
+					},
+					onArchitectCustomPromptChange: (kind, content) => {
+						const savedPath = writeArchitectCustomPrompt(kind, content, this.settingsManager.getAgentDir());
+						this.showStatus(
+							content.trim()
+								? `Saved custom ${kind} prompt -> ${savedPath}`
+								: `Cleared custom ${kind} prompt`,
+						);
 						this.triggerAutoSyncPush();
 					},
 					onWebUiEnabledChange: (enabled) => {

@@ -4,6 +4,7 @@ import {
 	type Component,
 	Container,
 	getCapabilities,
+	Input,
 	type ScrollViewScrollbar,
 	type SelectItem,
 	type SettingItem,
@@ -121,6 +122,12 @@ export interface SettingsConfig {
 	codemodeEnabled?: boolean;
 	questionsEnabled?: boolean;
 	architect?: Required<ArchitectSettings>;
+	architectCustomPrompts?: {
+		improver: string;
+		advisor: string;
+		improverPath: string;
+		advisorPath: string;
+	};
 	availableModels?: Array<{ value: string; label: string; description?: string }>;
 	webUiEnabled?: boolean;
 	tuiStyle?: TuiStyle;
@@ -178,6 +185,7 @@ export interface SettingsCallbacks {
 	onCodemodeEnabledChange?: (enabled: boolean) => void;
 	onQuestionsEnabledChange?: (enabled: boolean) => void;
 	onArchitectSettingsChange?: (patch: Partial<ArchitectSettings>) => void;
+	onArchitectCustomPromptChange?: (kind: "improver" | "advisor", content: string) => void;
 	onWebUiEnabledChange?: (enabled: boolean) => void;
 	onTuiStyleChange?: (style: TuiStyle) => void;
 	onThemeAccentChange?: (accent: ThemeAccent) => void;
@@ -185,6 +193,45 @@ export interface SettingsCallbacks {
 	onRequestRender?: () => void;
 	onAutoUpdateChange?: (mode: AutoUpdateMode) => void;
 	onCancel: () => void;
+}
+
+class TextInputSubmenu extends Container {
+	private input: Input;
+
+	constructor(
+		title: string,
+		description: string,
+		filePath: string,
+		currentValue: string,
+		onSave: (value: string) => void,
+		onCancel: () => void,
+	) {
+		super();
+		this.addChild(new Text(theme.bold(theme.fg("accent", title)), 0, 0));
+		if (description) {
+			this.addChild(new Spacer(1));
+			this.addChild(new Text(theme.fg("muted", description), 0, 0));
+		}
+		if (filePath) {
+			this.addChild(new Text(theme.fg("dim", `File: ${filePath}`), 0, 0));
+		}
+		this.addChild(new Spacer(1));
+		this.input = new Input();
+		this.input.setValue(currentValue);
+		this.input.onSubmit = (value: string) => {
+			onSave(value);
+		};
+		this.input.onEscape = () => {
+			onCancel();
+		};
+		this.addChild(this.input);
+		this.addChild(new Spacer(1));
+		this.addChild(new Text(theme.fg("dim", "Enter: save (empty clears)  ·  Esc: cancel"), 0, 0));
+	}
+
+	handleInput(data: string): void {
+		this.input.handleInput(data);
+	}
 }
 
 /**
@@ -939,6 +986,60 @@ export class SettingsSelectorComponent extends Container {
 				description: "Instruct active model to always consult ask_architect on design/uncertain questions",
 				currentValue: config.architect?.forceAdvisor ? "true" : "false",
 				values: ["true", "false"],
+			},
+			{
+				id: "architect-improver-prompt",
+				label: "Custom improver prompt",
+				description: "Extra instructions appended to auto-improve prompt (synced via /sync)",
+				currentValue: config.architectCustomPrompts?.improver
+					? `${config.architectCustomPrompts.improver.length} chars`
+					: "(empty)",
+				submenu: (_currentValue, done) => {
+					const current = config.architectCustomPrompts?.improver ?? "";
+					const filePath = config.architectCustomPrompts?.improverPath ?? "";
+					return new TextInputSubmenu(
+						"Custom Improver Prompt",
+						"Appended on top of the built-in auto-improve system prompt. You can also edit the .md file directly.",
+						filePath,
+						current,
+						(value) => {
+							const trimmed = value.trim();
+							if (config.architectCustomPrompts) {
+								config.architectCustomPrompts.improver = trimmed;
+							}
+							callbacks.onArchitectCustomPromptChange?.("improver", trimmed);
+							done(trimmed ? `${trimmed.length} chars` : "(empty)");
+						},
+						() => done(),
+					);
+				},
+			},
+			{
+				id: "architect-advisor-prompt",
+				label: "Custom advisor prompt",
+				description: "Extra instructions appended to /architect & ask_architect (synced via /sync)",
+				currentValue: config.architectCustomPrompts?.advisor
+					? `${config.architectCustomPrompts.advisor.length} chars`
+					: "(empty)",
+				submenu: (_currentValue, done) => {
+					const current = config.architectCustomPrompts?.advisor ?? "";
+					const filePath = config.architectCustomPrompts?.advisorPath ?? "";
+					return new TextInputSubmenu(
+						"Custom Advisor Prompt",
+						"Appended on top of /architect and ask_architect system prompts. You can also edit the .md file directly.",
+						filePath,
+						current,
+						(value) => {
+							const trimmed = value.trim();
+							if (config.architectCustomPrompts) {
+								config.architectCustomPrompts.advisor = trimmed;
+							}
+							callbacks.onArchitectCustomPromptChange?.("advisor", trimmed);
+							done(trimmed ? `${trimmed.length} chars` : "(empty)");
+						},
+						() => done(),
+					);
+				},
 			},
 			{
 				id: "web-ui-enabled",

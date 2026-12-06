@@ -24,6 +24,7 @@ export type SyncSectionName =
 	| "projectMemories"
 	| "skills"
 	| "prompts"
+	| "architectPrompts"
 	| "extensions"
 	| "themes"
 	| "tools"
@@ -57,6 +58,7 @@ export interface CloudSyncBundle {
 	projectMemories?: Record<string, SyncedFileEntry>;
 	skills?: Record<string, SyncedFileEntry>;
 	prompts?: Record<string, SyncedFileEntry>;
+	architectPrompts?: Record<string, SyncedFileEntry>;
 	extensions?: Record<string, SyncedFileEntry>;
 	themes?: Record<string, SyncedFileEntry>;
 	tools?: Record<string, SyncedFileEntry>;
@@ -268,6 +270,7 @@ export function collectLocalSyncBundle(agentDir: string = getAgentDir()): CloudS
 		projectMemories: collectDirectoryFiles(join(agentDir, "projects")),
 		skills: collectDirectoryFiles(join(agentDir, "skills")),
 		prompts: collectDirectoryFiles(join(agentDir, "prompts")),
+		architectPrompts: collectDirectoryFiles(join(agentDir, "architect")),
 		extensions: collectDirectoryFiles(join(agentDir, "extensions")),
 		themes: collectDirectoryFiles(join(agentDir, "themes")),
 		tools: collectDirectoryFiles(join(agentDir, "tools")),
@@ -303,7 +306,9 @@ export function applyRemoteSyncBundle(
 		applyDirectoryFiles(join(agentDir, "projects"), bundle.projectMemories, previousSyncedFiles?.projectMemories);
 	}
 	const skillFiles = applyDirectoryFiles(join(agentDir, "skills"), bundle.skills, previousSyncedFiles?.skills);
-	const promptFiles = applyDirectoryFiles(join(agentDir, "prompts"), bundle.prompts, previousSyncedFiles?.prompts);
+	const promptFiles =
+		applyDirectoryFiles(join(agentDir, "prompts"), bundle.prompts, previousSyncedFiles?.prompts) +
+		applyDirectoryFiles(join(agentDir, "architect"), bundle.architectPrompts, previousSyncedFiles?.architectPrompts);
 	const extensionFiles =
 		applyDirectoryFiles(join(agentDir, "extensions"), bundle.extensions, previousSyncedFiles?.extensions) +
 		applyDirectoryFiles(join(agentDir, "themes"), bundle.themes, previousSyncedFiles?.themes) +
@@ -464,6 +469,7 @@ const DIR_SECTIONS = [
 	"projectMemories",
 	"skills",
 	"prompts",
+	"architectPrompts",
 	"extensions",
 	"themes",
 	"tools",
@@ -480,6 +486,7 @@ const SECTION_PATH_MAP: Record<SyncSectionName, string> = {
 	projectMemories: "projects",
 	skills: "skills",
 	prompts: "prompts",
+	architectPrompts: "architect",
 	extensions: "extensions",
 	themes: "themes",
 	tools: "tools",
@@ -637,6 +644,7 @@ export function mergeSyncBundles(
 		projectMemories: pickSection("projectMemories", remote.projectMemories, local.projectMemories, mergeFileMaps),
 		skills: pickSection("skills", remote.skills, local.skills, mergeFileMaps),
 		prompts: pickSection("prompts", remote.prompts, local.prompts, mergeFileMaps),
+		architectPrompts: pickSection("architectPrompts", remote.architectPrompts, local.architectPrompts, mergeFileMaps),
 		extensions: pickSection("extensions", remote.extensions, local.extensions, mergeFileMaps),
 		themes: pickSection("themes", remote.themes, local.themes, mergeFileMaps),
 		tools: pickSection("tools", remote.tools, local.tools, mergeFileMaps),

@@ -18,6 +18,7 @@ import {
 	syncPush,
 	writeSyncState,
 } from "../../core/cloud-sync.ts";
+import { readArchitectCustomPrompt, writeArchitectCustomPrompt } from "../../core/architect.ts";
 import {
 	deleteCustomProvider,
 	fetchProviderModelsCatalog,
@@ -1147,7 +1148,11 @@ export class PiWebServer {
 				],
 				codemodeEnabled: sm.getCodemodeEnabled(),
 				questionsEnabled: sm.getQuestionsEnabled(),
-				architect: sm.getArchitectSettings(),
+				architect: {
+					...sm.getArchitectSettings(),
+					customImprovePrompt: readArchitectCustomPrompt("improver", sm.getAgentDir()),
+					customAdvisorPrompt: readArchitectCustomPrompt("advisor", sm.getAgentDir()),
+				},
 				hideThinkingBlock: sm.getHideThinkingBlock(),
 				quietStartup: sm.getQuietStartup(),
 				autoUpdate: sm.getAutoUpdate(),
@@ -1241,6 +1246,12 @@ export class PiWebServer {
 					advisorEnabled: typeof patch.advisorEnabled === "boolean" ? patch.advisorEnabled : undefined,
 					forceAdvisor: typeof patch.forceAdvisor === "boolean" ? patch.forceAdvisor : undefined,
 				});
+				if (typeof patch.customImprovePrompt === "string") {
+					writeArchitectCustomPrompt("improver", patch.customImprovePrompt, sm.getAgentDir());
+				}
+				if (typeof patch.customAdvisorPrompt === "string") {
+					writeArchitectCustomPrompt("advisor", patch.customAdvisorPrompt, sm.getAgentDir());
+				}
 				if (typeof patch.advisorEnabled === "boolean") {
 					const active = this.session.getActiveToolNames();
 					const next = patch.advisorEnabled
