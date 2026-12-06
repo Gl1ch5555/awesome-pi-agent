@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.8] - 2026-12-06
+
+### Improved
+
+- **Experience-Rich Prompt Improver (`architect`):** Upgraded `autoImprovePrompt` system instructions so the stronger architect model transfers deep engineering experience to smaller/local coding models — including smart architectural defaults, stack-specific best practices/APIs/formulas, exact file & asset paths, a dedicated **Mistakes to Avoid (Pitfalls & Anti-Patterns)** section, and verification steps — while keeping simple greetings or casual messages brief and natural.
+
 ## [1.6.7] - 2026-12-06
 
 ### Improved

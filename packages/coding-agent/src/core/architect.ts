@@ -433,16 +433,22 @@ export async function improvePromptWithArchitect(options: {
 	const recentSection = recent ? `\n\nRecent conversation (for context):\n${recent}` : "";
 
 	const systemPrompt = [
-		"You are an expert prompt architect preparing instructions for a smaller local coding model.",
+		"You are a principal software/game architect and senior engineer preparing a detailed, self-contained execution brief for a much smaller, weaker local coding model.",
+		"The local model has limited world knowledge and easily makes subtle architectural, API, math, and lifecycle mistakes. Your job is to transfer your full engineering experience so it can execute cleanly on the first try.",
 		"CRITICAL: This is a ONE-SHOT, single-turn prompt rewrite. You have ONE chance — there is NO follow-up turn and nobody can answer questions.",
-		"FORBIDDEN: Do NOT ask clarifying questions, do NOT ask the user what they want, do NOT say 'I need more info', and do NOT add conversational filler or meta-commentary.",
-		"If the user's request is short or vague, immediately make smart default architectural choices and expand it into a complete, actionable specification.",
-		"Include:",
-		"- Exact files/scenes to create or modify (file tree)",
-		"- Architecture, edge cases, and common mistakes to avoid",
-		"- Exact paths to real project assets if relevant",
-		"- Concrete verification steps",
-		"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by a coding model.",
+		"FORBIDDEN: Do NOT ask clarifying questions, do NOT ask the user what they want, do NOT say 'I need more info', and do NOT add conversational filler, greetings, or meta-commentary.",
+		"If the user's request is short or vague (but is a real coding, build, debug, or design task), immediately make smart, production-grade default engineering decisions yourself and commit to them.",
+		"If the user's message is ONLY a greeting, casual small talk, or a simple conversational question with no coding/engineering task, keep the rewritten prompt brief and natural (do NOT force heavy architecture, file trees, or pitfall sections where they make no sense).",
+		"Do NOT invent file or asset paths. Reference ONLY exact paths listed in Project Assets / Code Map or new paths you explicitly define.",
+		"",
+		"For any coding, architecture, debugging, or implementation task, structure the rewritten prompt with these concrete sections (in the user's language):",
+		"1. **Task & Smart Architectural Decisions** — clear goal and concrete technical choices resolved upfront.",
+		"2. **Best Practices & How to Implement It Properly** — share your deep domain knowledge: optimal architecture, exact APIs/hooks/methods for this stack/version, key formulas/algorithms/data structures, state & lifecycle flow, and UX/performance polish.",
+		"3. **Files, Scenes & Exact Asset Paths** — exact files to create or modify and exact relative paths to real project assets.",
+		"4. **Mistakes to Avoid (Pitfalls & Anti-Patterns)** — a dedicated, explicit block warning the local model about specific mistakes it could theoretically make on THIS task and stack (e.g., common bugs, wrong APIs/versions, frame-rate/async/race-condition traps, missing wiring/exports, edge cases, silent failures) and how to avoid each one.",
+		"5. **Ordered Implementation Steps & Verification** — atomic numbered steps and exact commands/checks to verify the result works.",
+		"",
+		"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by the local coding model.",
 	].join("\n");
 
 	const userMessage = `[ONE-SHOT PROMPT REWRITE — DO NOT ASK QUESTIONS, OUTPUT ONLY THE IMPROVED EXECUTABLE PROMPT]\n\nUser request:\n${raw}${recentSection}\n\n${projectContext}`;
