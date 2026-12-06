@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.6] - 2026-12-06
+
+### Fixed
+
+- **Strict One-Shot Architect Prompts (`architect`):** Explicitly enforce single-turn, no-questions execution in `/architect`, `autoImprovePrompt`, and `ask_architect` (including user-prompt framing for text-only proxies) so the architect model always outputs the ready `PLAN.md`, improved prompt, or answer immediately without asking follow-up questions.
+
 ## [1.6.5] - 2026-12-06
 
 ### Fixed

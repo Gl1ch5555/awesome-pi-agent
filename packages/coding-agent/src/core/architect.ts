@@ -272,8 +272,11 @@ export async function runArchitectPlan(options: {
 
 	const systemPrompt = [
 		"You are a senior software/game architect producing a concrete, zero-fluff PLAN.md for a local coding model.",
+		"CRITICAL: This is a ONE-SHOT, single-turn request. You have ONE chance to respond — there is NO interactive conversation and the user CANNOT reply.",
+		"FORBIDDEN: Do NOT ask clarifying questions, do NOT say 'please specify', do NOT offer options to choose from, and do NOT write greetings, meta-commentary, or external URLs/links.",
+		"If any requirement is underspecified, make the best practical engineering decision yourself and commit to it in PLAN.md.",
 		"Rules:",
-		"- Output ONLY clean Markdown for PLAN.md. No greetings, no meta-commentary, no external URLs or links.",
+		"- Output ONLY clean Markdown for PLAN.md.",
 		"- Do NOT invent file or asset paths. Reference ONLY exact asset paths listed in Project Assets or new paths you explicitly define in the File/Scene Structure.",
 		"- Be specific so a smaller local coding model can implement everything step by step without guessing:",
 		"  1. Goal & Architecture Overview (concise)",
@@ -284,7 +287,7 @@ export async function runArchitectPlan(options: {
 		"  6. Verification Checklist (exact commands, diagnostics, or runtime checks)",
 	].join("\n");
 
-	const userPrompt = `Task:\n${task}\n\n${projectContext}`;
+	const userPrompt = `[ONE-SHOT ARCHITECT PLAN REQUEST — OUTPUT ONLY PLAN.MD, DO NOT ASK QUESTIONS]\n\nTask:\n${task}\n\n${projectContext}`;
 	options.onStage?.("requesting", resolved.modelId);
 	const rawPlan = await callArchitectPlainText(
 		options.modelRuntime,
@@ -333,16 +336,18 @@ export async function improvePromptWithArchitect(options: {
 
 	const systemPrompt = [
 		"You are an expert prompt architect preparing instructions for a smaller local coding model.",
-		"Rewrite and expand the user's request into a clear, self-contained engineering prompt.",
+		"CRITICAL: This is a ONE-SHOT, single-turn prompt rewrite. You have ONE chance — there is NO follow-up turn and nobody can answer questions.",
+		"FORBIDDEN: Do NOT ask clarifying questions, do NOT ask the user what they want, do NOT say 'I need more info', and do NOT add conversational filler or meta-commentary.",
+		"If the user's request is short or vague, immediately make smart default architectural choices and expand it into a complete, actionable specification.",
 		"Include:",
 		"- Exact files/scenes to create or modify (file tree)",
 		"- Architecture, edge cases, and common mistakes to avoid",
 		"- Exact paths to real project assets if relevant",
 		"- Concrete verification steps",
-		"Output ONLY the improved prompt text in the user's language, with zero meta-commentary and no tool calls.",
+		"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by a coding model.",
 	].join("\n");
 
-	const userMessage = `User request:\n${raw}\n\n${projectContext}`;
+	const userMessage = `[ONE-SHOT PROMPT REWRITE — DO NOT ASK QUESTIONS, OUTPUT ONLY THE IMPROVED EXECUTABLE PROMPT]\n\nUser request:\n${raw}\n\n${projectContext}`;
 	const improvedText = await callArchitectPlainText(
 		options.modelRuntime,
 		resolved.model,
@@ -383,7 +388,7 @@ export async function consultArchitect(options: {
 
 	const systemPrompt = [
 		"You are a senior software/game architect advising a local coding model.",
-		"Answer the question directly, accurately, and concisely.",
+		"CRITICAL: This is a ONE-SHOT request. Answer directly — NEVER ask clarifying questions.",
 		"Provide exact formulas, APIs, file/scene patterns, and pitfalls to avoid. No fluff, no external links.",
 	].join("\n");
 
