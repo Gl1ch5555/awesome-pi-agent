@@ -303,6 +303,14 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	if (
 		!options.noTools &&
 		!options.tools &&
+		!settingsManager.getArchitectSettings().advisorEnabled
+	) {
+		const idx = initialActiveToolNames.indexOf("ask_architect");
+		if (idx !== -1) initialActiveToolNames.splice(idx, 1);
+	}
+	if (
+		!options.noTools &&
+		!options.tools &&
 		settingsManager.getCodemodeEnabled() &&
 		!isExcludedTool?.("codemode") &&
 		!initialActiveToolNames.includes("codemode")

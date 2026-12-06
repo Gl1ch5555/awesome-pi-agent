@@ -1216,4 +1216,144 @@ describe("awesome-pi-agent customizations", () => {
 			action: "stop",
 		});
 	});
+
+	it("extracts zero-token symbol outlines for Godot .gd and .tscn files", async () => {
+		const { outlinePath } = await import("../src/core/code-outline.js");
+		writeFileSync(
+			join(tempDir, "player.gd"),
+			[
+				"class_name PlayerController",
+				"extends CharacterBody3D",
+				"",
+				"signal health_changed(new_hp: int)",
+				"@export var speed: float = 12.0",
+				"@onready var mesh: MeshInstance3D = $Mesh",
+				"",
+				"# move handler",
+				"func _physics_process(delta: float) -> void:",
+				"	pass",
+			].join("\n"),
+		);
+		writeFileSync(
+			join(tempDir, "main.tscn"),
+			[
+				'[gd_scene load_steps=2 format=3 uid="uid://abc"]',
+				'[ext_resource type="Script" path="res://player.gd" id="1_p"]',
+				'[node name="Main" type="Node3D"]',
+				'[node name="Player" type="CharacterBody3D" parent="."]',
+				'[connection signal="health_changed" from="Player" to="." method="_on_hp"]',
+			].join("\n"),
+		);
+
+		const gdOutline = outlinePath("player.gd", tempDir);
+		expect(gdOutline).toContain("L1 class_name PlayerController");
+		expect(gdOutline).toContain("L2 extends CharacterBody3D");
+		expect(gdOutline).toContain("L4 signal health_changed(new_hp: int)");
+		expect(gdOutline).toContain("L5 @export var speed: float = 12.0");
+		expect(gdOutline).toContain("L9 func _physics_process(delta: float) -> void");
+		expect(gdOutline).not.toContain("# move handler");
+
+		const tscnOutline = outlinePath("main.tscn", tempDir);
+		expect(tscnOutline).toContain("L1 gd_scene load_steps=2 format=3");
+		expect(tscnOutline).toContain("L2 ext Script res://player.gd (1_p)");
+		expect(tscnOutline).toContain("L3 node Main [Node3D]");
+		expect(tscnOutline).toContain("L4 node Player [CharacterBody3D] (parent=.)");
+		expect(tscnOutline).toContain("L5 conn Player.health_changed -> .._on_hp");
+	});
+
+	it("collects Godot/asset context and runs /architect, auto-improve, and ask_architect without tool_calls", async () => {
+		const {
+			collectProjectContextForArchitect,
+			consultArchitect,
+			improvePromptWithArchitect,
+			runArchitectPlan,
+		} = await import("../src/core/architect.js");
+		const { createAskArchitectToolDefinition } = await import("../src/core/tools/ask-architect.js");
+		const { SettingsManager } = await import("../src/core/settings-manager.js");
+		const { mkdirSync } = await import("node:fs");
+
+		mkdirSync(join(tempDir, "assets", "sfx"), { recursive: true });
+		mkdirSync(join(tempDir, "assets", "sky"), { recursive: true });
+		writeFileSync(join(tempDir, "project.godot"), 'config/name="DriftSim"\nrun/main_scene="res://main.tscn"\n');
+		writeFileSync(join(tempDir, "assets", "sfx", "engine.wav"), "RIFF");
+		writeFileSync(join(tempDir, "assets", "sky", "noon.hdr"), "HDR");
+		writeFileSync(join(tempDir, "car.gd"), "extends VehicleBody3D\nfunc _ready() -> void:\n	pass\n");
+
+		const ctx = collectProjectContextForArchitect(tempDir);
+		expect(ctx).toContain("Godot Engine");
+		expect(ctx).toContain("DriftSim");
+		expect(ctx).toContain("assets/sfx/engine.wav");
+		expect(ctx).toContain("assets/sky/noon.hdr");
+		expect(ctx).toContain("car.gd");
+
+		const sm = SettingsManager.inMemory();
+		sm.setArchitectSettings({
+			model: "cloud/architect-pro",
+			autoImprovePrompt: true,
+			advisorEnabled: true,
+			forceAdvisor: true,
+		});
+		expect(sm.getArchitectSettings()).toEqual({
+			model: "cloud/architect-pro",
+			autoImprovePrompt: true,
+			advisorEnabled: true,
+			forceAdvisor: true,
+		});
+
+		const calls: Array<{ context: any }> = [];
+		const fakeModel: any = {
+			id: "architect-pro",
+			name: "Architect Pro",
+			provider: "cloud",
+			api: "openai-completions",
+			reasoning: false,
+		};
+		const fakeRuntime: any = {
+			getAvailableSnapshot: () => [fakeModel],
+			completeSimple: async (_model: any, context: any) => {
+				calls.push({ context });
+				return {
+					role: "assistant",
+					content: [{ type: "text", text: "```markdown\n# Plan\n1. Use assets/sfx/engine.wav\n```" }],
+					stopReason: "stop",
+					timestamp: Date.now(),
+				};
+			},
+		};
+
+		const plan = await runArchitectPlan({
+			task: "Build drift physics",
+			cwd: tempDir,
+			modelRuntime: fakeRuntime,
+			settingsManager: sm,
+		});
+		expect(plan.modelId).toBe("cloud/architect-pro");
+		expect(readFileSync(join(tempDir, "PLAN.md"), "utf8")).toBe("# Plan\n1. Use assets/sfx/engine.wav\n");
+		// Strictly plain-text request without tools
+		expect(calls[0]!.context.tools).toBeUndefined();
+
+		const improved = await improvePromptWithArchitect({
+			userPrompt: "make car drift",
+			cwd: tempDir,
+			modelRuntime: fakeRuntime,
+			settingsManager: sm,
+		});
+		expect(improved.improved).toBe(true);
+		expect(calls[1]!.context.tools).toBeUndefined();
+
+		const tool = createAskArchitectToolDefinition({
+			consult: (req, signal) =>
+				consultArchitect({
+					...req,
+					cwd: tempDir,
+					modelRuntime: fakeRuntime,
+					settingsManager: sm,
+					signal,
+				}),
+		});
+		const toolRes = await tool.execute("a1", { question: "How to tune Pacejka slip?" }, undefined, undefined, undefined as any);
+		expect(toolRes.isError).toBeUndefined();
+		expect((toolRes.content[0] as { text: string }).text).toContain("[Architect: cloud/architect-pro]");
+		expect(calls[2]!.context.tools).toBeUndefined();
+	});
 });

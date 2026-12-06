@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.6.4] - 2026-12-06
+
+### Added
+
+- **Architect Mode (`/architect <task>`):** Zero-token local project scanner (stack/engine, real asset paths for audio/textures/HDR/scenes/models, and code map) paired with a plain-text, tool-free request to a configured stronger architect model (`architect.model` in `/settings`). Generates a clean `PLAN.md` in the project root, streams live progress, shows a preview, and hands off step-by-step implementation to the active local model.
+- **Auto-Improve Prompts (`architect.autoImprovePrompt`):** Optional toggle in `/settings` that routes normal prompts through the architect model first to expand architecture, file tree, pitfalls, and verification steps, displaying both original and improved prompts in TUI and Web UI with live progress indicators.
+- **Architect Advisor Tool (`ask_architect` & `architect.forceAdvisor`):** Built-in plain-text consultation tool allowing the active model to ask the stronger architect model technical/design questions on demand (with optional mandatory advisor prompt rule in `/settings`).
+- **Godot Support in Code Map (`/map` & `outline()`):** Added zero-token parsing for `.gd` (`class_name`, `extends`, `signal`, `enum`, `const`, `@export`/`@onready var`, `func`) and `.tscn` (`gd_scene`, `ext_resource`, `sub_resource`, `node`, `connection`).
+
 ## [1.6.3] - 2026-12-02
 
 ### Fixed

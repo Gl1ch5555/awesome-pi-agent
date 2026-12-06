@@ -3720,6 +3720,12 @@ export class InteractiveMode {
 				this.handleMapCommand(targetPath);
 				return;
 			}
+			if (text === "/architect" || text.startsWith("/architect ")) {
+				const task = text.startsWith("/architect ") ? text.slice(11).trim() : "";
+				this.editor.setText("");
+				await this.handleArchitectCommand(task);
+				return;
+			}
 			if (text === "/thinking" || text.startsWith("/thinking ")) {
 				const searchTerm = text.startsWith("/thinking ") ? text.slice(10).trim() : undefined;
 				this.editor.setText("");
@@ -4257,6 +4263,41 @@ export class InteractiveMode {
 						this.showStatus(summary ? `Self-improvement: ${summary}` : "Self-improvement review saved updates");
 					}
 				}
+				break;
+
+			case "prompt_improve_start":
+				this.workingMessage = `Architect improving prompt${event.modelId ? ` (${event.modelId})` : ""}...`;
+				this.showWorkingStatusIndicator();
+				this.ui.requestRender();
+				break;
+
+			case "prompt_improve_end":
+				this.workingMessage = undefined;
+				this.clearStatusIndicator("working");
+				if (event.improved && event.improvedText) {
+					const origLine = (event.originalText ?? "").replace(/\s+/g, " ").trim();
+					const header = theme.fg("accent", `Prompt improved (${event.modelId ?? "architect"})`);
+					const origPreview = origLine
+						? `${theme.fg("dim", `Original: ${origLine.length > 160 ? `${origLine.slice(0, 159)}…` : origLine}`)}\n`
+						: "";
+					const improvedBlock = theme.fg("muted", event.improvedText);
+					this.chatContainer.addChild(new Spacer(1));
+					this.chatContainer.addChild(new Text(`${header}\n${origPreview}${improvedBlock}`, 1, 0));
+				} else if (event.error) {
+					this.showWarning(`Prompt improve skipped: ${event.error}`);
+				}
+				this.ui.requestRender();
+				break;
+
+			case "architect_progress":
+				if (event.stage === "scanning" || event.stage === "requesting") {
+					this.workingMessage = event.message;
+					this.showWorkingStatusIndicator();
+				} else {
+					this.workingMessage = undefined;
+					this.clearStatusIndicator("working");
+				}
+				this.ui.requestRender();
 				break;
 
 			case "compaction_start": {
@@ -5650,6 +5691,12 @@ export class InteractiveMode {
 					memory: this.settingsManager.getMemorySettings(),
 					codemodeEnabled: this.settingsManager.getCodemodeEnabled(),
 					questionsEnabled: this.settingsManager.getQuestionsEnabled(),
+					architect: this.settingsManager.getArchitectSettings(),
+					availableModels: this.session.modelRuntime.getAvailableSnapshot().map((m) => ({
+						value: `${m.provider}/${m.id}`,
+						label: `${m.provider}/${m.id}`,
+						description: m.name && m.name !== m.id ? m.name : undefined,
+					})),
 					webUiEnabled: this.settingsManager.getWebUiSettings().enabled,
 					tuiStyle: this.settingsManager.getTuiStyle(),
 					themeAccent: this.settingsManager.getThemeAccent(),
@@ -5889,6 +5936,31 @@ export class InteractiveMode {
 							: active.filter((name) => name !== "ask_questions");
 						this.session.setActiveToolsByName(next);
 						this.showStatus(`Question test mode: ${enabled ? "on" : "off"}`);
+						this.triggerAutoSyncPush();
+					},
+					onArchitectSettingsChange: (patch) => {
+						this.settingsManager.setArchitectSettings(patch);
+						if (patch.advisorEnabled !== undefined) {
+							const active = this.session.getActiveToolNames();
+							const next = patch.advisorEnabled
+								? active.includes("ask_architect")
+									? active
+									: [...active, "ask_architect"]
+								: active.filter((name) => name !== "ask_architect");
+							this.session.setActiveToolsByName(next);
+						}
+						if (patch.forceAdvisor !== undefined || patch.advisorEnabled !== undefined) {
+							this.session.refreshSystemPrompt();
+						}
+						if (patch.model !== undefined) {
+							this.showStatus(`Architect model: ${patch.model || "(none)"}`);
+						} else if (patch.autoImprovePrompt !== undefined) {
+							this.showStatus(`Auto-improve prompts: ${patch.autoImprovePrompt ? "on" : "off"}`);
+						} else if (patch.advisorEnabled !== undefined) {
+							this.showStatus(`Architect advisor tool: ${patch.advisorEnabled ? "on" : "off"}`);
+						} else if (patch.forceAdvisor !== undefined) {
+							this.showStatus(`Force architect advisor: ${patch.forceAdvisor ? "on" : "off"}`);
+						}
 						this.triggerAutoSyncPush();
 					},
 					onWebUiEnabledChange: (enabled) => {
@@ -6547,6 +6619,32 @@ export class InteractiveMode {
 			this.chatContainer.addChild(new Spacer(1));
 			this.chatContainer.addChild(new Text(theme.fg("muted", mapText), 1, 0));
 			this.ui.requestRender();
+		} catch (error) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
+	}
+
+	private async handleArchitectCommand(task: string): Promise<void> {
+		if (!task.trim()) {
+			this.showError("Usage: /architect <task description>");
+			return;
+		}
+		try {
+			this.showStatus("Architect planning (scanning project & calling architect model)...");
+			const res = await this.session.runArchitectMode(task);
+			this.chatContainer.addChild(new Spacer(1));
+			this.chatContainer.addChild(
+				new Text(
+					`${theme.fg("accent", `PLAN.md saved (${res.modelId})`)}\n${theme.fg("muted", res.preview)}`,
+					1,
+					0,
+				),
+			);
+			this.ui.requestRender();
+			await this.session.prompt(
+				`Implement PLAN.md step by step.\n\nTask: ${task}\n\nFollow PLAN.md strictly, use exact asset paths, and verify your changes with built-in diagnostics/tests.`,
+				{ skipAutoImprove: true },
+			);
 		} catch (error) {
 			this.showError(error instanceof Error ? error.message : String(error));
 		}

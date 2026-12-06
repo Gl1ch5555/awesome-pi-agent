@@ -31,6 +31,11 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
 	{ name: "model", description: "Select model (opens selector UI)", argumentHint: "<provider/model>" },
 	{ name: "swap", description: "Switch to previous recently used model" },
 	{ name: "map", description: "Show zero-token symbol outline of a file or directory", argumentHint: "[path]" },
+	{
+		name: "architect",
+		description: "Plan with architect model -> PLAN.md -> implement with active model",
+		argumentHint: "<task>",
+	},
 	{ name: "tree", description: "Navigate session tree (switch branches)" },
 	{ name: "thinking", description: "Set thinking level", argumentHint: "<level>" },
 	{ name: "scoped-models", description: "Enable/disable models for Ctrl+P cycling" },

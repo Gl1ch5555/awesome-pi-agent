@@ -16,6 +16,7 @@ import { formatHttpIdleTimeoutMs, formatProxySummary, HTTP_IDLE_TIMEOUT_CHOICES 
 import type { ProxySettings } from "../../../core/settings-schema.ts";
 import { SETTINGS_DEFAULTS } from "../../../core/settings-defaults.ts";
 import {
+	type ArchitectSettings,
 	type AutoUpdateMode,
 	CACHE_WARMING_MODES,
 	type CacheWarmingMode,
@@ -119,6 +120,8 @@ export interface SettingsConfig {
 	memory?: Required<MemorySettings>;
 	codemodeEnabled?: boolean;
 	questionsEnabled?: boolean;
+	architect?: Required<ArchitectSettings>;
+	availableModels?: Array<{ value: string; label: string; description?: string }>;
 	webUiEnabled?: boolean;
 	tuiStyle?: TuiStyle;
 	themeAccent?: ThemeAccent;
@@ -174,6 +177,7 @@ export interface SettingsCallbacks {
 	onMemorySettingsChange?: (patch: Partial<MemorySettings>) => void;
 	onCodemodeEnabledChange?: (enabled: boolean) => void;
 	onQuestionsEnabledChange?: (enabled: boolean) => void;
+	onArchitectSettingsChange?: (patch: Partial<ArchitectSettings>) => void;
 	onWebUiEnabledChange?: (enabled: boolean) => void;
 	onTuiStyleChange?: (style: TuiStyle) => void;
 	onThemeAccentChange?: (accent: ThemeAccent) => void;
@@ -893,6 +897,50 @@ export class SettingsSelectorComponent extends Container {
 				values: ["true", "false"],
 			},
 			{
+				id: "architect-model",
+				label: "Architect model (/architect)",
+				description: "Stronger model used for /architect planning, prompt improvement, and ask_architect",
+				currentValue: config.architect?.model || "(none)",
+				submenu: (currentValue, done) => {
+					const items = [
+						{ value: "", label: "(none)", description: "Disable architect model" },
+						...(config.availableModels ?? []),
+					];
+					return new SelectSubmenu(
+						"Architect Model",
+						"Select a model from connected providers for /architect and ask_architect",
+						items,
+						currentValue === "(none)" ? "" : currentValue,
+						(value) => {
+							callbacks.onArchitectSettingsChange?.({ model: value });
+							done(value || "(none)");
+						},
+						() => done(),
+					);
+				},
+			},
+			{
+				id: "architect-auto-improve",
+				label: "Auto-improve prompts",
+				description: "Expand normal prompts via architect model before sending to active model",
+				currentValue: config.architect?.autoImprovePrompt ? "true" : "false",
+				values: ["true", "false"],
+			},
+			{
+				id: "architect-advisor",
+				label: "Architect advisor tool",
+				description: "Enable ask_architect tool so active model can consult architect model",
+				currentValue: config.architect?.advisorEnabled !== false ? "true" : "false",
+				values: ["true", "false"],
+			},
+			{
+				id: "architect-force-advisor",
+				label: "Force architect advisor",
+				description: "Instruct active model to always consult ask_architect on design/uncertain questions",
+				currentValue: config.architect?.forceAdvisor ? "true" : "false",
+				values: ["true", "false"],
+			},
+			{
 				id: "web-ui-enabled",
 				label: "Web UI (localhost)",
 				description: "Run parallel browser/PWA workspace on localhost alongside terminal TUI",
@@ -1232,6 +1280,15 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "questions-enabled":
 						callbacks.onQuestionsEnabledChange?.(newValue === "true");
+						break;
+					case "architect-auto-improve":
+						callbacks.onArchitectSettingsChange?.({ autoImprovePrompt: newValue === "true" });
+						break;
+					case "architect-advisor":
+						callbacks.onArchitectSettingsChange?.({ advisorEnabled: newValue === "true" });
+						break;
+					case "architect-force-advisor":
+						callbacks.onArchitectSettingsChange?.({ forceAdvisor: newValue === "true" });
 						break;
 					case "web-ui-enabled":
 						callbacks.onWebUiEnabledChange?.(newValue === "true");

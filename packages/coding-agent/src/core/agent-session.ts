@@ -149,6 +149,7 @@ import {
 	type NormalizedBuildSystemPromptOptions,
 	normalizeBuildSystemPromptOptions,
 } from "./system-prompt.ts";
+import { consultArchitect, improvePromptWithArchitect, runArchitectPlan } from "./architect.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
 import {
 	type AskQuestionsHandler,
@@ -256,7 +257,23 @@ export type AgentSessionEvent =
 	  }
 	| { type: "summarization_retry_finished" }
 	| { type: "bash_execution_update"; id?: string; delta: string }
-	| { type: "memory_review_end"; saved: boolean; changes: string[]; background: boolean; error?: string };
+	| { type: "memory_review_end"; saved: boolean; changes: string[]; background: boolean; error?: string }
+	| { type: "prompt_improve_start"; modelId?: string }
+	| {
+			type: "prompt_improve_end";
+			improved: boolean;
+			modelId?: string;
+			originalText?: string;
+			improvedText?: string;
+			error?: string;
+	  }
+	| {
+			type: "architect_progress";
+			stage: "scanning" | "requesting" | "saved" | "error";
+			modelId?: string;
+			message: string;
+			preview?: string;
+	  };
 
 /** Listener function for agent session events */
 export type AgentSessionEventListener = (event: AgentSessionEvent) => void;
@@ -345,6 +362,8 @@ export interface PromptOptions {
 	source?: InputSource;
 	/** Internal hook used by RPC mode to observe how an accepted prompt was dispatched. Not called if the prompt is rejected. */
 	preflightResult?: (disposition: PromptDisposition) => void;
+	/** Skip architect auto-improve prompt pass (e.g. for /architect PLAN.md handoff). */
+	skipAutoImprove?: boolean;
 }
 
 /** Options for model/thinking mutations. */
@@ -1853,6 +1872,14 @@ export class AgentSession {
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedContextFiles = this._resourceLoader.getAgentsFiles().agentsFiles;
 
+		const architectSettings = this.settingsManager.getArchitectSettings();
+		const promptGuidelines =
+			validToolNames.includes("ask_architect") && architectSettings.forceAdvisor
+				? [
+						"MANDATORY ADVISOR MODE: Before making non-trivial architectural decisions, guessing engine/API behavior or formulas, or when uncertain about implementation details, ALWAYS call `ask_architect` first to consult the architect model.",
+					]
+				: undefined;
+
 		this._baseSystemPromptOptions = normalizeBuildSystemPromptOptions({
 			cwd: this._cwd,
 			skills: loadedSkills,
@@ -1866,6 +1893,7 @@ export class AgentSession {
 			hiddenTools: [...this._hiddenDeclarations],
 			toolSnippets,
 			toolGuidelines: Object.fromEntries(this._toolPromptGuidelines),
+			promptGuidelines,
 		});
 	}
 
@@ -2325,6 +2353,44 @@ export class AgentSession {
 				);
 			}
 			throw new Error(formatNoApiKeyFoundMessage(this.model.provider));
+		}
+
+		if (!options?.skipAutoImprove && this.settingsManager.getArchitectSettings().autoImprovePrompt && expandedText.trim().length > 0) {
+			const configuredModel = this.settingsManager.getArchitectSettings().model.trim() || undefined;
+			this._emit({ type: "prompt_improve_start", modelId: configuredModel });
+			try {
+				const improved = await improvePromptWithArchitect({
+					userPrompt: expandedText,
+					cwd: this._cwd,
+					modelRuntime: this._modelRuntime,
+					settingsManager: this.settingsManager,
+				});
+				if (improved.improved && improved.text.trim()) {
+					const originalText = expandedText;
+					expandedText = `[Original request]\n${expandedText}\n\n[Architect specification (${improved.modelId})]\n${improved.text}`;
+					this._emit({
+						type: "prompt_improve_end",
+						improved: true,
+						modelId: improved.modelId,
+						originalText,
+						improvedText: improved.text,
+					});
+				} else {
+					this._emit({
+						type: "prompt_improve_end",
+						improved: false,
+						modelId: improved.modelId ?? configuredModel,
+						error: improved.reason,
+					});
+				}
+			} catch (err) {
+				this._emit({
+					type: "prompt_improve_end",
+					improved: false,
+					modelId: configuredModel,
+					error: err instanceof Error ? err.message : String(err),
+				});
+			}
 		}
 
 		return { messageType: "user", prompt: expandedText, images: currentImages };
@@ -3884,6 +3950,16 @@ export class AgentSession {
 					webSearch: { getSettings: () => this.settingsManager.getSearchSettings() },
 					webFetch: { getSettings: () => this.settingsManager.getSearchSettings() },
 					askQuestions: { requestQuestions: (req, signal) => this._requestQuestions(req, signal) },
+					askArchitect: {
+						consult: (req, signal) =>
+							consultArchitect({
+								...req,
+								cwd: this._cwd,
+								modelRuntime: this._modelRuntime,
+								settingsManager: this.settingsManager,
+								signal,
+							}),
+					},
 				});
 
 		this._baseToolDefinitions = new Map(
@@ -3912,12 +3988,53 @@ export class AgentSession {
 
 		const defaultActiveToolNames = this._baseToolsOverride
 			? Object.keys(this._baseToolsOverride)
-			: ["read", "bash", "edit", "write", "memory", "ask_questions"];
+			: ["read", "bash", "edit", "write", "memory", "ask_questions", "ask_architect"];
 		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
 		this._refreshToolRegistry({
 			activeToolNames: baseActiveToolNames,
 			includeAllExtensionTools: options.includeAllExtensionTools,
 		});
+	}
+
+	async runArchitectMode(
+		task: string,
+		options?: { signal?: AbortSignal },
+	): Promise<{ planPath: string; planContent: string; preview: string; modelId: string }> {
+		try {
+			const res = await runArchitectPlan({
+				task,
+				cwd: this._cwd,
+				modelRuntime: this._modelRuntime,
+				settingsManager: this.settingsManager,
+				signal: options?.signal,
+				onStage: (stage, modelId) => {
+					const message =
+						stage === "scanning"
+							? "Architect scanning project stack, assets & code map..."
+							: `Architect (${modelId}) generating PLAN.md...`;
+					this._emit({ type: "architect_progress", stage, modelId, message });
+				},
+			});
+			this._emit({
+				type: "architect_progress",
+				stage: "saved",
+				modelId: res.modelId,
+				message: `PLAN.md saved (${res.modelId})`,
+				preview: res.preview,
+			});
+			return res;
+		} catch (err) {
+			this._emit({
+				type: "architect_progress",
+				stage: "error",
+				message: err instanceof Error ? err.message : String(err),
+			});
+			throw err;
+		}
+	}
+
+	refreshSystemPrompt(): void {
+		this._rebuildSystemPrompt(this.getActiveToolNames());
 	}
 
 	setTuiQuestionHandler(handler: AskQuestionsHandler | undefined): void {

@@ -45,6 +45,8 @@ const CODE_EXTENSIONS = new Set([
 	".rb",
 	".php",
 	".md",
+	".gd",
+	".tscn",
 ]);
 
 const CONTROL_FLOW_KEYWORDS = new Set([
@@ -74,6 +76,11 @@ function trimSignature(line: string, maxLen = 96): string {
 	return `${cleaned.slice(0, maxLen - 1)}…`;
 }
 
+function extractTscnAttribute(line: string, key: string): string | undefined {
+	const match = line.match(new RegExp(`\\b${key}="([^"]*)"`));
+	return match?.[1];
+}
+
 export function extractSymbolsFromContent(content: string, ext: string, maxSymbols = 120): OutlineSymbol[] {
 	const lines = content.split(/\r?\n/);
 	const symbols: OutlineSymbol[] = [];
@@ -83,10 +90,72 @@ export function extractSymbolsFromContent(content: string, ext: string, maxSymbo
 		if (symbols.length >= maxSymbols) break;
 		const raw = lines[i]!;
 		const trimmed = raw.trim();
-		if (!trimmed || trimmed.startsWith("//") || trimmed.startsWith("/*") || trimmed.startsWith("*")) {
+		if (
+			!trimmed ||
+			trimmed.startsWith("//") ||
+			trimmed.startsWith("/*") ||
+			trimmed.startsWith("*") ||
+			trimmed.startsWith("#") ||
+			(lowerExt === ".tscn" && trimmed.startsWith(";"))
+		) {
 			continue;
 		}
 		const lineNo = i + 1;
+
+		if (lowerExt === ".gd") {
+			if (
+				/^(?:class_name|extends|signal|enum|const|class)\s+[A-Za-z_][A-Za-z0-9_]*/.test(trimmed) ||
+				/^(?:static\s+)?func\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(trimmed) ||
+				/^@(?:export(?:_[a-z_]+)?|onready)\s+var\s+[A-Za-z_][A-Za-z0-9_]*/.test(trimmed)
+			) {
+				const indent = raw.search(/\S/);
+				const prefix = indent > 0 ? "  " : "";
+				symbols.push({ line: lineNo, text: `${prefix}${trimSignature(trimmed.replace(/:\s*$/, ""))}` });
+			}
+			continue;
+		}
+
+		if (lowerExt === ".tscn") {
+			if (trimmed.startsWith("[gd_scene")) {
+				symbols.push({ line: lineNo, text: trimSignature(trimmed.slice(1, -1)) });
+			} else if (trimmed.startsWith("[ext_resource")) {
+				const type = extractTscnAttribute(trimmed, "type") ?? "resource";
+				const path = extractTscnAttribute(trimmed, "path") ?? "";
+				const id = extractTscnAttribute(trimmed, "id");
+				symbols.push({
+					line: lineNo,
+					text: `ext ${type} ${path}${id ? ` (${id})` : ""}`.trim(),
+				});
+			} else if (trimmed.startsWith("[sub_resource")) {
+				const type = extractTscnAttribute(trimmed, "type") ?? "sub_resource";
+				const id = extractTscnAttribute(trimmed, "id");
+				symbols.push({
+					line: lineNo,
+					text: `sub ${type}${id ? ` (${id})` : ""}`,
+				});
+			} else if (trimmed.startsWith("[node")) {
+				const name = extractTscnAttribute(trimmed, "name") ?? "Node";
+				const type = extractTscnAttribute(trimmed, "type");
+				const parent = extractTscnAttribute(trimmed, "parent");
+				const instance = extractTscnAttribute(trimmed, "instance");
+				const typeLabel = type ? `[${type}]` : instance ? "[instance]" : "";
+				const parentLabel = parent ? ` (parent=${parent})` : "";
+				symbols.push({
+					line: lineNo,
+					text: `node ${name}${typeLabel ? ` ${typeLabel}` : ""}${parentLabel}`,
+				});
+			} else if (trimmed.startsWith("[connection")) {
+				const sig = extractTscnAttribute(trimmed, "signal") ?? "";
+				const from = extractTscnAttribute(trimmed, "from") ?? "";
+				const to = extractTscnAttribute(trimmed, "to") ?? "";
+				const method = extractTscnAttribute(trimmed, "method") ?? "";
+				symbols.push({
+					line: lineNo,
+					text: `conn ${from}.${sig} -> ${to}.${method}`,
+				});
+			}
+			continue;
+		}
 
 		if (lowerExt === ".md" || lowerExt === ".mdx") {
 			if (/^#{1,3}\s+\S/.test(trimmed)) {

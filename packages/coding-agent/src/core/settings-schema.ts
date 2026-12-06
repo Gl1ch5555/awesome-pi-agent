@@ -386,6 +386,33 @@ const QuestionsSettingsSchema = Type.Object({
 	),
 });
 
+const ArchitectSettingsSchema = Type.Object({
+	model: Type.Optional(
+		Type.String({
+			description: 'Architect/advisor model reference ("provider/modelId") from connected providers.',
+			default: SETTINGS_DEFAULTS.architect.model,
+		}),
+	),
+	autoImprovePrompt: Type.Optional(
+		Type.Boolean({
+			description: "Automatically expand and improve user prompts via the architect model before sending to the active model.",
+			default: SETTINGS_DEFAULTS.architect.autoImprovePrompt,
+		}),
+	),
+	advisorEnabled: Type.Optional(
+		Type.Boolean({
+			description: "Enable the ask_architect tool so the active model can consult the architect model.",
+			default: SETTINGS_DEFAULTS.architect.advisorEnabled,
+		}),
+	),
+	forceAdvisor: Type.Optional(
+		Type.Boolean({
+			description: "Instruct the active model to always consult ask_architect on non-trivial design or uncertain questions.",
+			default: SETTINGS_DEFAULTS.architect.forceAdvisor,
+		}),
+	),
+});
+
 const PackageSourceSchema = Type.Union(
 	[
 		Type.String({ description: "Load all resources from the package." }),
@@ -633,6 +660,7 @@ export const SettingsSchema = Type.Object(
 		onboardingCompleted: Type.Optional(Type.Boolean({ default: SETTINGS_DEFAULTS.onboardingCompleted })),
 		codemode: Type.Optional(CodemodeSettingsSchema),
 		questions: Type.Optional(QuestionsSettingsSchema),
+		architect: Type.Optional(ArchitectSettingsSchema),
 		sessionDir: Type.Optional(
 			Type.String({
 				description: "Custom session storage directory, in the same format as the --session-dir CLI flag.",
@@ -730,6 +758,7 @@ export type AutoUpdateMode = NonNullable<SettingsInput["autoUpdate"]>;
 export type CodemodeMode = Static<typeof CodemodeModeSchema>;
 export interface CodemodeSettings extends Static<typeof CodemodeSettingsSchema> {}
 export interface QuestionsSettings extends Static<typeof QuestionsSettingsSchema> {}
+export interface ArchitectSettings extends Static<typeof ArchitectSettingsSchema> {}
 export type DefaultProjectTrust = NonNullable<SettingsInput["defaultProjectTrust"]>;
 export type QuietStartup = NonNullable<SettingsInput["quietStartup"]>;
 export type TransportSetting = NonNullable<SettingsInput["transport"]>;

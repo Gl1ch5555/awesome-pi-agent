@@ -25,6 +25,7 @@ import {
 	listCustomProviders,
 	upsertCustomProvider,
 } from "../../core/custom-providers.ts";
+import { outlinePath } from "../../core/code-outline.ts";
 import { clearMemoryTarget, MEMORY_CHAR_LIMITS, readMemorySnapshot } from "../../core/memory-store.ts";
 import { configureHttpDispatcher, scopedFetch, testProxyConnection } from "../../core/http-dispatcher.ts";
 import {
@@ -168,6 +169,28 @@ export class PiWebServer {
 			if (event.type === "agent_end") {
 				this.maybeAutoNameSession();
 				this.triggerBackgroundSync();
+			}
+			if (event.type === "prompt_improve_start") {
+				this.broadcastRaw({
+					type: "system_notice",
+					text: `Улучшаю промпт${event.modelId ? ` (${event.modelId})` : ""}...`,
+				});
+			} else if (event.type === "prompt_improve_end") {
+				if (event.improved && event.improvedText) {
+					this.broadcastRaw({
+						type: "system_notice",
+						text: `Промпт улучшен (${event.modelId ?? "architect"}):\n\nБыло:\n${event.originalText ?? ""}\n\nСтало:\n${event.improvedText}`,
+					});
+				} else if (event.error) {
+					this.broadcastRaw({
+						type: "system_notice",
+						text: `Авто-улучшение промпта пропущено: ${event.error}`,
+					});
+				}
+			} else if (event.type === "architect_progress") {
+				if (event.stage === "scanning" || event.stage === "requesting") {
+					this.broadcastRaw({ type: "system_notice", text: event.message });
+				}
 			}
 			if (
 				event.type === "agent_start" ||
@@ -690,6 +713,52 @@ export class PiWebServer {
 				this.sendJson(res, 200, { ok: true });
 				return;
 			}
+			if (text === "/map" || text.startsWith("/map ")) {
+				const targetPath = text.startsWith("/map ") ? text.slice(5).trim() : ".";
+				try {
+					const mapText = outlinePath(targetPath || ".", this.session.sessionManager.getCwd());
+					this.broadcastRaw({ type: "system_notice", text: mapText });
+				} catch (err) {
+					this.broadcastRaw({
+						type: "system_notice",
+						text: `Ошибка /map: ${err instanceof Error ? err.message : String(err)}`,
+					});
+				}
+				this.sendJson(res, 200, { ok: true });
+				return;
+			}
+			if (text === "/architect" || text.startsWith("/architect ")) {
+				const task = text.startsWith("/architect ") ? text.slice(11).trim() : "";
+				if (!task) {
+					this.broadcastRaw({ type: "system_notice", text: "Использование: /architect <задача>" });
+					this.sendJson(res, 200, { ok: true });
+					return;
+				}
+				this.sendJson(res, 200, { ok: true });
+				void (async () => {
+					try {
+						this.broadcastRaw({
+							type: "system_notice",
+							text: "Архитектор собирает контекст и строит PLAN.md...",
+						});
+						const planRes = await this.session.runArchitectMode(task);
+						this.broadcastRaw({
+							type: "system_notice",
+							text: `PLAN.md сохранён (${planRes.modelId}):\n${planRes.preview}`,
+						});
+						await this.session.prompt(
+							`Implement PLAN.md step by step.\n\nTask: ${task}\n\nFollow PLAN.md strictly, use exact asset paths, and verify your changes with built-in diagnostics/tests.`,
+							{ skipAutoImprove: true },
+						);
+					} catch (err) {
+						this.broadcastRaw({
+							type: "system_notice",
+							text: `Ошибка /architect: ${err instanceof Error ? err.message : String(err)}`,
+						});
+					}
+				})();
+				return;
+			}
 			if (text === "/help") {
 				this.broadcastRaw({
 					type: "system_notice",
@@ -1065,6 +1134,7 @@ export class PiWebServer {
 				],
 				codemodeEnabled: sm.getCodemodeEnabled(),
 				questionsEnabled: sm.getQuestionsEnabled(),
+				architect: sm.getArchitectSettings(),
 				hideThinkingBlock: sm.getHideThinkingBlock(),
 				quietStartup: sm.getQuietStartup(),
 				autoUpdate: sm.getAutoUpdate(),
@@ -1149,6 +1219,25 @@ export class PiWebServer {
 						: [...active, "ask_questions"]
 					: active.filter((name) => name !== "ask_questions");
 				this.session.setActiveToolsByName(next);
+			}
+			if (body.architect && typeof body.architect === "object") {
+				const patch = body.architect as Record<string, unknown>;
+				sm.setArchitectSettings({
+					model: typeof patch.model === "string" ? patch.model : undefined,
+					autoImprovePrompt: typeof patch.autoImprovePrompt === "boolean" ? patch.autoImprovePrompt : undefined,
+					advisorEnabled: typeof patch.advisorEnabled === "boolean" ? patch.advisorEnabled : undefined,
+					forceAdvisor: typeof patch.forceAdvisor === "boolean" ? patch.forceAdvisor : undefined,
+				});
+				if (typeof patch.advisorEnabled === "boolean") {
+					const active = this.session.getActiveToolNames();
+					const next = patch.advisorEnabled
+						? active.includes("ask_architect")
+							? active
+							: [...active, "ask_architect"]
+						: active.filter((name) => name !== "ask_architect");
+					this.session.setActiveToolsByName(next);
+				}
+				this.session.refreshSystemPrompt();
 			}
 			await sm.flush();
 			this.onStateChange?.();

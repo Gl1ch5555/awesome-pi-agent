@@ -62,6 +62,12 @@ export const SETTINGS_DEFAULTS = {
 	questions: {
 		enabled: true,
 	},
+	architect: {
+		model: "",
+		autoImprovePrompt: false,
+		advisorEnabled: true,
+		forceAdvisor: false,
+	},
 	cacheWarming: "idle",
 	tuiMode: "fullscreen",
 	tuiStyle: "native",

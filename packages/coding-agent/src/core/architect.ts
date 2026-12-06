@@ -1,0 +1,408 @@
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { extname, join, relative } from "node:path";
+import type { Model } from "@earendil-works/pi-ai";
+import { outlinePath } from "./code-outline.ts";
+import type { ModelRuntime } from "./model-runtime.ts";
+import type { SettingsManager } from "./settings-manager.ts";
+
+const IGNORED_DIRS = new Set([
+	".git",
+	"node_modules",
+	"dist",
+	"build",
+	"out",
+	".next",
+	".nuxt",
+	".godot",
+	".import",
+	"coverage",
+	"target",
+	"__pycache__",
+	".venv",
+	"venv",
+	".cache",
+]);
+
+const ASSET_CATEGORIES: Array<{ label: string; exts: Set<string> }> = [
+	{ label: "Audio", exts: new Set([".wav", ".ogg", ".mp3", ".flac", ".aac", ".m4a"]) },
+	{ label: "Textures", exts: new Set([".png", ".jpg", ".jpeg", ".webp", ".tga", ".bmp", ".svg", ".dds", ".ktx2"]) },
+	{ label: "HDR/Env", exts: new Set([".hdr", ".exr"]) },
+	{ label: "Scenes", exts: new Set([".tscn", ".scn", ".escn", ".unity", ".prefab"]) },
+	{
+		label: "3D/Materials/Shaders",
+		exts: new Set([".glb", ".gltf", ".fbx", ".obj", ".dae", ".blend", ".tres", ".res", ".material", ".gdshader", ".shader", ".glsl", ".wgsl"]),
+	},
+	{ label: "Fonts/Data", exts: new Set([".ttf", ".otf", ".woff2", ".csv", ".cfg", ".ini"]) },
+];
+
+function detectProjectStack(cwd: string): string[] {
+	const stack: string[] = [];
+
+	const godotFile = join(cwd, "project.godot");
+	if (existsSync(godotFile)) {
+		try {
+			const raw = readFileSync(godotFile, "utf8");
+			const name = raw.match(/^config\/name="([^"]+)"/m)?.[1];
+			const features = raw.match(/^config\/features=PackedStringArray\(([^)]+)\)/m)?.[1];
+			const mainScene = raw.match(/^run\/main_scene="([^"]+)"/m)?.[1];
+			const parts = ["Godot Engine"];
+			if (name) parts.push(`name="${name}"`);
+			if (features) parts.push(`features=[${features}]`);
+			if (mainScene) parts.push(`main_scene=${mainScene}`);
+			stack.push(parts.join(" | "));
+		} catch {
+			stack.push("Godot Engine (project.godot)");
+		}
+	}
+
+	const pkgFile = join(cwd, "package.json");
+	if (existsSync(pkgFile)) {
+		try {
+			const pkg = JSON.parse(readFileSync(pkgFile, "utf8")) as {
+				name?: string;
+				dependencies?: Record<string, string>;
+				devDependencies?: Record<string, string>;
+			};
+			const deps = [...Object.keys(pkg.dependencies ?? {}), ...Object.keys(pkg.devDependencies ?? {})].slice(0, 20);
+			stack.push(`Node/JS${pkg.name ? ` (${pkg.name})` : ""}: ${deps.length > 0 ? deps.join(", ") : "no deps"}`);
+		} catch {
+			stack.push("Node/JS (package.json)");
+		}
+	}
+
+	if (existsSync(join(cwd, "Cargo.toml"))) stack.push("Rust (Cargo.toml)");
+	if (existsSync(join(cwd, "pyproject.toml"))) stack.push("Python (pyproject.toml)");
+	else if (existsSync(join(cwd, "requirements.txt"))) stack.push("Python (requirements.txt)");
+	if (existsSync(join(cwd, "go.mod"))) stack.push("Go (go.mod)");
+	if (existsSync(join(cwd, "CMakeLists.txt"))) stack.push("C/C++ (CMakeLists.txt)");
+	if (existsSync(join(cwd, "index.html")) && !existsSync(pkgFile)) stack.push("Static Web (index.html)");
+
+	if (stack.length === 0) {
+		stack.push("Generic / Uninitialized project");
+	}
+	return stack;
+}
+
+function scanProjectAssets(cwd: string, maxAssets = 240, maxDepth = 5): Map<string, string[]> {
+	const grouped = new Map<string, string[]>();
+	let total = 0;
+
+	const walk = (dir: string, depth: number): void => {
+		if (depth > maxDepth || total >= maxAssets) return;
+		let entries;
+		try {
+			entries = readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		entries.sort((a, b) => a.name.localeCompare(b.name));
+		for (const entry of entries) {
+			if (total >= maxAssets) break;
+			if (entry.name.startsWith(".")) continue;
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				if (!IGNORED_DIRS.has(entry.name)) {
+					walk(full, depth + 1);
+				}
+			} else if (entry.isFile()) {
+				const ext = extname(entry.name).toLowerCase();
+				const cat = ASSET_CATEGORIES.find((c) => c.exts.has(ext));
+				if (cat) {
+					const rel = relative(cwd, full).replace(/\\/g, "/");
+					const list = grouped.get(cat.label) ?? [];
+					list.push(rel);
+					grouped.set(cat.label, list);
+					total++;
+				}
+			}
+		}
+	};
+
+	walk(cwd, 0);
+	return grouped;
+}
+
+export function collectProjectContextForArchitect(
+	cwd: string,
+	options: { maxOutlineChars?: number; includeAssets?: boolean } = {},
+): string {
+	const maxOutlineChars = options.maxOutlineChars ?? 12_000;
+	const includeAssets = options.includeAssets ?? true;
+
+	const sections: string[] = [];
+	sections.push(`Working directory: ${cwd.replace(/\\/g, "/")}`);
+	sections.push(`Stack / Engine:\n${detectProjectStack(cwd).map((s) => `- ${s}`).join("\n")}`);
+
+	if (includeAssets) {
+		const assets = scanProjectAssets(cwd);
+		if (assets.size > 0) {
+			const assetLines: string[] = [];
+			for (const [label, files] of assets.entries()) {
+				const shown = files.slice(0, 60);
+				const suffix = files.length > shown.length ? `, ... (+${files.length - shown.length} more)` : "";
+				assetLines.push(`- ${label} (${files.length}): ${shown.join(", ")}${suffix}`);
+			}
+			sections.push(`Project Assets (exact relative paths):\n${assetLines.join("\n")}`);
+		} else {
+			sections.push("Project Assets: (none detected)");
+		}
+	}
+
+	try {
+		let mapText = outlinePath(".", cwd, { maxFiles: 45, maxDepth: 4, maxSymbolsPerFile: 16 });
+		if (mapText.length > maxOutlineChars) {
+			mapText = `${mapText.slice(0, maxOutlineChars)}\n... (code map truncated)`;
+		}
+		sections.push(`Code Map (zero-token outline):\n${mapText}`);
+	} catch {
+		sections.push("Code Map: (unavailable)");
+	}
+
+	if (existsSync(join(cwd, "PLAN.md"))) {
+		try {
+			const st = statSync(join(cwd, "PLAN.md"));
+			if (st.isFile()) {
+				sections.push(`Note: Existing PLAN.md (${st.size} bytes) is present in project root and will be replaced.`);
+			}
+		} catch {
+			// ignore
+		}
+	}
+
+	return sections.join("\n\n");
+}
+
+export function resolveArchitectModel(
+	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot">,
+	settingsManager: Pick<SettingsManager, "getArchitectSettings">,
+): { model?: Model<any>; modelId?: string; error?: string } {
+	const ref = settingsManager.getArchitectSettings().model.trim();
+	if (!ref) {
+		return {
+			error: "Architect model is not configured. Open /settings -> Architect model to select one from your connected providers.",
+		};
+	}
+
+	const available = modelRuntime.getAvailableSnapshot();
+	const lower = ref.toLowerCase();
+	const exact = available.find((m) => `${m.provider}/${m.id}`.toLowerCase() === lower);
+	if (exact) {
+		return { model: exact, modelId: `${exact.provider}/${exact.id}` };
+	}
+
+	const byId = available.find((m) => m.id.toLowerCase() === lower);
+	if (byId) {
+		return { model: byId, modelId: `${byId.provider}/${byId.id}` };
+	}
+
+	return {
+		error: `Architect model "${ref}" is not available among connected providers. Update it in /settings -> Architect model.`,
+	};
+}
+
+export async function callArchitectPlainText(
+	modelRuntime: Pick<ModelRuntime, "completeSimple">,
+	model: Model<any>,
+	systemPrompt: string,
+	userPrompt: string,
+	signal?: AbortSignal,
+): Promise<string> {
+	// Strictly plain-text request without any `tools` in context (compatible with Google AI Mode / text-only proxies).
+	const response = await modelRuntime.completeSimple(
+		model,
+		{
+			systemPrompt,
+			messages: [
+				{
+					role: "user",
+					content: [{ type: "text", text: userPrompt }],
+					timestamp: Date.now(),
+				},
+			],
+		},
+		{
+			signal,
+			reasoning: model.reasoning ? "high" : undefined,
+		},
+	);
+
+	if (response.stopReason === "error") {
+		throw new Error(response.errorMessage || "Architect model request failed");
+	}
+
+	const text = response.content
+		.filter((part): part is { type: "text"; text: string } => part.type === "text" && typeof part.text === "string")
+		.map((part) => part.text)
+		.join("\n")
+		.trim();
+
+	if (!text) {
+		throw new Error("Architect model returned an empty response");
+	}
+
+	return text;
+}
+
+function stripOuterMarkdownFence(text: string): string {
+	const trimmed = text.trim();
+	const match = trimmed.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```\s*$/i);
+	return match ? match[1]!.trim() : trimmed;
+}
+
+export async function runArchitectPlan(options: {
+	task: string;
+	cwd: string;
+	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
+	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
+	signal?: AbortSignal;
+	onStage?: (stage: "scanning" | "requesting", modelId?: string) => void;
+}): Promise<{ planPath: string; planContent: string; preview: string; modelId: string }> {
+	const task = options.task.trim();
+	if (!task) {
+		throw new Error("Usage: /architect <task description>");
+	}
+
+	const resolved = resolveArchitectModel(options.modelRuntime, options.settingsManager);
+	if (!resolved.model || !resolved.modelId) {
+		throw new Error(resolved.error ?? "Architect model is not configured");
+	}
+
+	options.onStage?.("scanning", resolved.modelId);
+	const projectContext = collectProjectContextForArchitect(options.cwd);
+
+	const systemPrompt = [
+		"You are a senior software/game architect producing a concrete, zero-fluff PLAN.md for a local coding model.",
+		"Rules:",
+		"- Output ONLY clean Markdown for PLAN.md. No greetings, no meta-commentary, no external URLs or links.",
+		"- Do NOT invent file or asset paths. Reference ONLY exact asset paths listed in Project Assets or new paths you explicitly define in the File/Scene Structure.",
+		"- Be specific so a smaller local coding model can implement everything step by step without guessing:",
+		"  1. Goal & Architecture Overview (concise)",
+		"  2. File & Scene Structure (exact paths)",
+		"  3. Assets Mapping (exact paths to sounds, textures, HDRs, scenes, models)",
+		"  4. Key Data Structures, Formulas, Signals & Contracts",
+		"  5. Ordered Implementation Steps (numbered, atomic)",
+		"  6. Verification Checklist (exact commands, diagnostics, or runtime checks)",
+	].join("\n");
+
+	const userPrompt = `Task:\n${task}\n\n${projectContext}`;
+	options.onStage?.("requesting", resolved.modelId);
+	const rawPlan = await callArchitectPlainText(
+		options.modelRuntime,
+		resolved.model,
+		systemPrompt,
+		userPrompt,
+		options.signal,
+	);
+	const planContent = `${stripOuterMarkdownFence(rawPlan)}\n`;
+	const planPath = join(options.cwd, "PLAN.md");
+	writeFileSync(planPath, planContent, "utf8");
+
+	const previewLines = planContent
+		.split(/\r?\n/)
+		.filter((line) => line.trim().length > 0)
+		.slice(0, 12);
+	const preview = previewLines.join("\n");
+
+	return {
+		planPath,
+		planContent,
+		preview,
+		modelId: resolved.modelId,
+	};
+}
+
+export async function improvePromptWithArchitect(options: {
+	userPrompt: string;
+	cwd: string;
+	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
+	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
+	signal?: AbortSignal;
+}): Promise<{ improved: boolean; text: string; modelId?: string; reason?: string }> {
+	const raw = options.userPrompt.trim();
+	if (!raw) return { improved: false, text: options.userPrompt, reason: "empty" };
+
+	const resolved = resolveArchitectModel(options.modelRuntime, options.settingsManager);
+	if (!resolved.model || !resolved.modelId) {
+		return { improved: false, text: options.userPrompt, reason: resolved.error ?? "not-configured" };
+	}
+
+	const projectContext = collectProjectContextForArchitect(options.cwd, {
+		maxOutlineChars: 6000,
+		includeAssets: true,
+	});
+
+	const systemPrompt = [
+		"You are an expert prompt architect preparing instructions for a smaller local coding model.",
+		"Rewrite and expand the user's request into a clear, self-contained engineering prompt.",
+		"Include:",
+		"- Exact files/scenes to create or modify (file tree)",
+		"- Architecture, edge cases, and common mistakes to avoid",
+		"- Exact paths to real project assets if relevant",
+		"- Concrete verification steps",
+		"Output ONLY the improved prompt text in the user's language, with zero meta-commentary and no tool calls.",
+	].join("\n");
+
+	const userMessage = `User request:\n${raw}\n\n${projectContext}`;
+	const improvedText = await callArchitectPlainText(
+		options.modelRuntime,
+		resolved.model,
+		systemPrompt,
+		userMessage,
+		options.signal,
+	);
+
+	return {
+		improved: true,
+		text: improvedText,
+		modelId: resolved.modelId,
+	};
+}
+
+export async function consultArchitect(options: {
+	question: string;
+	context?: string;
+	cwd: string;
+	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
+	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
+	signal?: AbortSignal;
+}): Promise<{ answer: string; modelId: string }> {
+	const question = options.question.trim();
+	if (!question) {
+		throw new Error("Question cannot be empty");
+	}
+
+	const resolved = resolveArchitectModel(options.modelRuntime, options.settingsManager);
+	if (!resolved.model || !resolved.modelId) {
+		throw new Error(resolved.error ?? "Architect model is not configured");
+	}
+
+	const projectContext = collectProjectContextForArchitect(options.cwd, {
+		maxOutlineChars: 4000,
+		includeAssets: false,
+	});
+
+	const systemPrompt = [
+		"You are a senior software/game architect advising a local coding model.",
+		"Answer the question directly, accurately, and concisely.",
+		"Provide exact formulas, APIs, file/scene patterns, and pitfalls to avoid. No fluff, no external links.",
+	].join("\n");
+
+	const parts = [`Question:\n${question}`];
+	if (options.context?.trim()) {
+		parts.push(`Context from coding agent:\n${options.context.trim()}`);
+	}
+	parts.push(projectContext);
+
+	const answer = await callArchitectPlainText(
+		options.modelRuntime,
+		resolved.model,
+		systemPrompt,
+		parts.join("\n\n"),
+		options.signal,
+	);
+
+	return {
+		answer,
+		modelId: resolved.modelId,
+	};
+}

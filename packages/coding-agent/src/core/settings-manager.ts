@@ -11,6 +11,7 @@ import { stripBom } from "../utils/text.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 import type {
+	ArchitectSettings,
 	AutoUpdateMode,
 	CacheWarmingMode,
 	CompactionModelOverride,
@@ -37,6 +38,7 @@ import type {
 } from "./settings-schema.ts";
 
 export type {
+	ArchitectSettings,
 	AutoUpdateMode,
 	BranchSummarySettings,
 	CacheWarmingMode,
@@ -111,6 +113,7 @@ export const DEFAULT_TOOL_NAMES: readonly string[] = [
 	"web_search",
 	"web_fetch",
 	"ask_questions",
+	"ask_architect",
 ];
 
 /** Whether a tool selection entry is a `+name` or `-name` modifier. */
@@ -1719,6 +1722,37 @@ export class SettingsManager {
 		this.globalSettings.questions ??= {};
 		this.globalSettings.questions.enabled = enabled;
 		this.markModified("questions", "enabled");
+		this.save();
+	}
+
+	getArchitectSettings(): Required<ArchitectSettings> {
+		return {
+			model: this.settings.architect?.model ?? SETTINGS_DEFAULTS.architect.model,
+			autoImprovePrompt:
+				this.settings.architect?.autoImprovePrompt ?? SETTINGS_DEFAULTS.architect.autoImprovePrompt,
+			advisorEnabled: this.settings.architect?.advisorEnabled ?? SETTINGS_DEFAULTS.architect.advisorEnabled,
+			forceAdvisor: this.settings.architect?.forceAdvisor ?? SETTINGS_DEFAULTS.architect.forceAdvisor,
+		};
+	}
+
+	setArchitectSettings(patch: Partial<ArchitectSettings>): void {
+		this.globalSettings.architect ??= {};
+		if (patch.model !== undefined) {
+			this.globalSettings.architect.model = patch.model;
+			this.markModified("architect", "model");
+		}
+		if (patch.autoImprovePrompt !== undefined) {
+			this.globalSettings.architect.autoImprovePrompt = patch.autoImprovePrompt;
+			this.markModified("architect", "autoImprovePrompt");
+		}
+		if (patch.advisorEnabled !== undefined) {
+			this.globalSettings.architect.advisorEnabled = patch.advisorEnabled;
+			this.markModified("architect", "advisorEnabled");
+		}
+		if (patch.forceAdvisor !== undefined) {
+			this.globalSettings.architect.forceAdvisor = patch.forceAdvisor;
+			this.markModified("architect", "forceAdvisor");
+		}
 		this.save();
 	}
 

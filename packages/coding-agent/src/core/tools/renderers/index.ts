@@ -8,6 +8,7 @@
 
 import type { ToolRenderers } from "../../extensions/types.ts";
 import type { ToolName } from "../index.ts";
+import { askArchitectRenderers } from "./ask-architect.ts";
 import { askQuestionsRenderers } from "./ask-questions.ts";
 import { createShellRenderers } from "./bash.ts";
 import { editRenderers } from "./edit.ts";
@@ -23,6 +24,7 @@ import { writeRenderers } from "./write.ts";
 export type { ToolRenderers };
 
 export {
+	askArchitectRenderers,
 	askQuestionsRenderers,
 	createShellRenderers,
 	editRenderers,
@@ -53,6 +55,7 @@ export function createAllToolRenderers(): Record<ToolName, ToolRenderers> {
 		web_search: webSearchRenderers,
 		web_fetch: webFetchRenderers,
 		ask_questions: askQuestionsRenderers,
+		ask_architect: askArchitectRenderers,
 	};
 }
 

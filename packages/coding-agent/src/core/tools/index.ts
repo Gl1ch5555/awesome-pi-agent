@@ -1,4 +1,9 @@
 export {
+	type AskArchitectToolDetails,
+	type AskArchitectToolOptions,
+	createAskArchitectToolDefinition,
+} from "./ask-architect.ts";
+export {
 	type BashOperations,
 	type BashSpawnContext,
 	type BashSpawnHook,
@@ -124,7 +129,8 @@ import { createEditTool, createEditToolDefinition, type EditToolOptions } from "
 import { createFindTool, createFindToolDefinition, type FindToolOptions } from "./find.ts";
 import { createGrepTool, createGrepToolDefinition, type GrepToolOptions } from "./grep.ts";
 import { createLsTool, createLsToolDefinition, type LsToolOptions } from "./ls.ts";
-import { createAskQuestionsToolDefinition, type AskQuestionsToolOptions } from "./ask-questions.ts";
+import { type AskArchitectToolOptions, createAskArchitectToolDefinition } from "./ask-architect.ts";
+import { type AskQuestionsToolOptions, createAskQuestionsToolDefinition } from "./ask-questions.ts";
 import { createMemoryToolDefinition, type MemoryToolOptions } from "./memory.ts";
 import { createSkillManageToolDefinition, type SkillManageToolOptions } from "./skill-manage.ts";
 import { createPowerShellTool, createPowerShellToolDefinition, type PowerShellToolOptions } from "./powershell.ts";
@@ -149,7 +155,8 @@ export type ToolName =
 	| "skill_manage"
 	| "web_search"
 	| "web_fetch"
-	| "ask_questions";
+	| "ask_questions"
+	| "ask_architect";
 export const allToolNames: Set<ToolName> = new Set([
 	"read",
 	"bash",
@@ -164,6 +171,7 @@ export const allToolNames: Set<ToolName> = new Set([
 	"web_search",
 	"web_fetch",
 	"ask_questions",
+	"ask_architect",
 ]);
 
 export interface ToolsOptions {
@@ -180,6 +188,7 @@ export interface ToolsOptions {
 	webSearch?: WebSearchToolOptions;
 	webFetch?: WebFetchToolOptions;
 	askQuestions?: AskQuestionsToolOptions;
+	askArchitect?: AskArchitectToolOptions;
 }
 
 export function createToolDefinition(toolName: ToolName, cwd: string, options?: ToolsOptions): ToolDef {
@@ -210,6 +219,8 @@ export function createToolDefinition(toolName: ToolName, cwd: string, options?: 
 			return createWebFetchToolDefinition(options?.webFetch);
 		case "ask_questions":
 			return createAskQuestionsToolDefinition(options?.askQuestions);
+		case "ask_architect":
+			return createAskArchitectToolDefinition(options?.askArchitect);
 		default:
 			throw new Error(`Unknown tool name: ${toolName}`);
 	}
@@ -243,6 +254,8 @@ export function createTool(toolName: ToolName, cwd: string, options?: ToolsOptio
 			return wrapToolDefinition(createWebFetchToolDefinition(options?.webFetch));
 		case "ask_questions":
 			return wrapToolDefinition(createAskQuestionsToolDefinition(options?.askQuestions));
+		case "ask_architect":
+			return wrapToolDefinition(createAskArchitectToolDefinition(options?.askArchitect));
 		default:
 			throw new Error(`Unknown tool name: ${toolName}`);
 	}
@@ -281,6 +294,7 @@ export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): R
 		web_search: createWebSearchToolDefinition(options?.webSearch),
 		web_fetch: createWebFetchToolDefinition(options?.webFetch),
 		ask_questions: createAskQuestionsToolDefinition(options?.askQuestions),
+		ask_architect: createAskArchitectToolDefinition(options?.askArchitect),
 	};
 }
 
@@ -317,5 +331,6 @@ export function createAllTools(cwd: string, options?: ToolsOptions): Record<Tool
 		web_search: wrapToolDefinition(createWebSearchToolDefinition(options?.webSearch)),
 		web_fetch: wrapToolDefinition(createWebFetchToolDefinition(options?.webFetch)),
 		ask_questions: wrapToolDefinition(createAskQuestionsToolDefinition(options?.askQuestions)),
+		ask_architect: wrapToolDefinition(createAskArchitectToolDefinition(options?.askArchitect)),
 	};
 }
