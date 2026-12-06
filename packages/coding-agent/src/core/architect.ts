@@ -122,16 +122,104 @@ function scanProjectAssets(cwd: string, maxAssets = 240, maxDepth = 5): Map<stri
 	return grouped;
 }
 
+const PROJECT_INSTRUCTION_CANDIDATES = [
+	"AGENTS.override.md",
+	"AGENTS.md",
+	"AGENTS.MD",
+	"CLAUDE.md",
+	".claude/CLAUDE.md",
+	"GEMINI.md",
+];
+
+function readCompactProjectInstructions(cwd: string, maxChars = 3000): { file: string; content: string } | undefined {
+	if (maxChars <= 0) return undefined;
+	for (const rel of PROJECT_INSTRUCTION_CANDIDATES) {
+		const full = join(cwd, rel);
+		if (!existsSync(full)) continue;
+		try {
+			const st = statSync(full);
+			if (!st.isFile() || st.size === 0) continue;
+			const raw = readFileSync(full, "utf8").trim();
+			if (!raw) continue;
+			if (raw.length <= maxChars) {
+				return { file: rel, content: raw };
+			}
+			const head = Math.floor(maxChars * 0.7);
+			const tail = Math.max(0, maxChars - head - 32);
+			const compact = `${raw.slice(0, head)}\n... (truncated)\n${tail > 0 ? raw.slice(-tail) : ""}`;
+			return { file: rel, content: compact };
+		} catch {
+			// skip unreadable
+		}
+	}
+	return undefined;
+}
+
+function readCompactPlanSummary(cwd: string, maxChars = 1500): string | undefined {
+	if (maxChars <= 0) return undefined;
+	const full = join(cwd, "PLAN.md");
+	if (!existsSync(full)) return undefined;
+	try {
+		const st = statSync(full);
+		if (!st.isFile() || st.size === 0) return undefined;
+		const raw = readFileSync(full, "utf8").trim();
+		if (!raw) return undefined;
+		return raw.length <= maxChars ? raw : `${raw.slice(0, maxChars)}\n... (PLAN.md truncated)`;
+	} catch {
+		return undefined;
+	}
+}
+
+export function formatRecentConversationForArchitect(
+	messages: ReadonlyArray<{ role?: string; content?: unknown }> | undefined,
+	maxMessages = 4,
+	maxPerMessageChars = 350,
+): string {
+	if (!messages || messages.length === 0) return "";
+	const turns: string[] = [];
+	for (let i = messages.length - 1; i >= 0 && turns.length < maxMessages; i--) {
+		const msg = messages[i];
+		if (!msg || (msg.role !== "user" && msg.role !== "assistant")) continue;
+		let text = "";
+		if (typeof msg.content === "string") {
+			text = msg.content;
+		} else if (Array.isArray(msg.content)) {
+			text = msg.content
+				.filter((b): b is { type: string; text: string } => Boolean(b && b.type === "text" && typeof b.text === "string"))
+				.map((b) => b.text)
+				.join(" ");
+		}
+		text = text.replace(/\s+/g, " ").trim();
+		if (!text) continue;
+		if (text.length > maxPerMessageChars) {
+			text = `${text.slice(0, maxPerMessageChars - 1)}…`;
+		}
+		turns.unshift(`${msg.role}: ${text}`);
+	}
+	return turns.join("\n");
+}
+
 export function collectProjectContextForArchitect(
 	cwd: string,
-	options: { maxOutlineChars?: number; includeAssets?: boolean } = {},
+	options: {
+		maxOutlineChars?: number;
+		includeAssets?: boolean;
+		maxInstructionsChars?: number;
+		includePlanSummary?: boolean;
+	} = {},
 ): string {
 	const maxOutlineChars = options.maxOutlineChars ?? 12_000;
 	const includeAssets = options.includeAssets ?? true;
+	const maxInstructionsChars = options.maxInstructionsChars ?? 3000;
 
 	const sections: string[] = [];
 	sections.push(`Working directory: ${cwd.replace(/\\/g, "/")}`);
 	sections.push(`Stack / Engine:\n${detectProjectStack(cwd).map((s) => `- ${s}`).join("\n")}`);
+
+	const instructions = readCompactProjectInstructions(cwd, maxInstructionsChars);
+	if (instructions) {
+		sections.push(`Project Instructions (${instructions.file}):\n${instructions.content}`);
+	}
 
 	if (includeAssets) {
 		const assets = scanProjectAssets(cwd);
@@ -158,7 +246,12 @@ export function collectProjectContextForArchitect(
 		sections.push("Code Map: (unavailable)");
 	}
 
-	if (existsSync(join(cwd, "PLAN.md"))) {
+	if (options.includePlanSummary) {
+		const planSummary = readCompactPlanSummary(cwd, 1500);
+		if (planSummary) {
+			sections.push(`Active PLAN.md (follow if relevant):\n${planSummary}`);
+		}
+	} else if (existsSync(join(cwd, "PLAN.md"))) {
 		try {
 			const st = statSync(join(cwd, "PLAN.md"));
 			if (st.isFile()) {
@@ -319,6 +412,7 @@ export async function improvePromptWithArchitect(options: {
 	cwd: string;
 	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
+	recentMessages?: ReadonlyArray<{ role?: string; content?: unknown }>;
 	signal?: AbortSignal;
 }): Promise<{ improved: boolean; text: string; modelId?: string; reason?: string }> {
 	const raw = options.userPrompt.trim();
@@ -330,9 +424,13 @@ export async function improvePromptWithArchitect(options: {
 	}
 
 	const projectContext = collectProjectContextForArchitect(options.cwd, {
-		maxOutlineChars: 6000,
+		maxOutlineChars: 4500,
+		maxInstructionsChars: 2500,
 		includeAssets: true,
+		includePlanSummary: true,
 	});
+	const recent = formatRecentConversationForArchitect(options.recentMessages);
+	const recentSection = recent ? `\n\nRecent conversation (for context):\n${recent}` : "";
 
 	const systemPrompt = [
 		"You are an expert prompt architect preparing instructions for a smaller local coding model.",
@@ -347,7 +445,7 @@ export async function improvePromptWithArchitect(options: {
 		"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by a coding model.",
 	].join("\n");
 
-	const userMessage = `[ONE-SHOT PROMPT REWRITE — DO NOT ASK QUESTIONS, OUTPUT ONLY THE IMPROVED EXECUTABLE PROMPT]\n\nUser request:\n${raw}\n\n${projectContext}`;
+	const userMessage = `[ONE-SHOT PROMPT REWRITE — DO NOT ASK QUESTIONS, OUTPUT ONLY THE IMPROVED EXECUTABLE PROMPT]\n\nUser request:\n${raw}${recentSection}\n\n${projectContext}`;
 	const improvedText = await callArchitectPlainText(
 		options.modelRuntime,
 		resolved.model,

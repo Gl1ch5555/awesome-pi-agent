@@ -2364,6 +2364,7 @@ export class AgentSession {
 					cwd: this._cwd,
 					modelRuntime: this._modelRuntime,
 					settingsManager: this.settingsManager,
+					recentMessages: this.agent.state.messages,
 				});
 				if (improved.improved && improved.text.trim()) {
 					const originalText = expandedText;

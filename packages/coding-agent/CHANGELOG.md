@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.7] - 2026-12-06
+
+### Improved
+
+- **Context-Aware Prompt Improver & Architect (`architect`):** Include compact `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` project instructions (capped at 2.5k–3k chars), active `PLAN.md` summary, and the last 2–4 conversation turns (capped at 350 chars each) so per-prompt auto-improvement understands project rules and ongoing dialog context with minimal token overhead.
+
 ## [1.6.6] - 2026-12-06
 
 ### Fixed

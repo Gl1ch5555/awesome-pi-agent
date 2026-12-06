@@ -1275,6 +1275,7 @@ describe("awesome-pi-agent customizations", () => {
 		mkdirSync(join(tempDir, "assets", "sfx"), { recursive: true });
 		mkdirSync(join(tempDir, "assets", "sky"), { recursive: true });
 		writeFileSync(join(tempDir, "project.godot"), 'config/name="DriftSim"\nrun/main_scene="res://main.tscn"\n');
+		writeFileSync(join(tempDir, "AGENTS.md"), "# DriftSim Rules\nAlways use FixedUpdate physics.\n");
 		writeFileSync(join(tempDir, "assets", "sfx", "engine.wav"), "RIFF");
 		writeFileSync(join(tempDir, "assets", "sky", "noon.hdr"), "HDR");
 		writeFileSync(join(tempDir, "car.gd"), "extends VehicleBody3D\nfunc _ready() -> void:\n	pass\n");
@@ -1282,6 +1283,8 @@ describe("awesome-pi-agent customizations", () => {
 		const ctx = collectProjectContextForArchitect(tempDir);
 		expect(ctx).toContain("Godot Engine");
 		expect(ctx).toContain("DriftSim");
+		expect(ctx).toContain("Project Instructions (AGENTS.md):");
+		expect(ctx).toContain("Always use FixedUpdate physics.");
 		expect(ctx).toContain("assets/sfx/engine.wav");
 		expect(ctx).toContain("assets/sky/noon.hdr");
 		expect(ctx).toContain("car.gd");
