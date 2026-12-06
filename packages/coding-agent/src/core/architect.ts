@@ -447,7 +447,7 @@ export async function improvePromptWithArchitect(options: {
 		"If the user's message is ONLY a greeting, casual small talk, or a simple conversational question with no coding/engineering task, keep the rewritten prompt brief and natural (do NOT force heavy architecture, file trees, or pitfall sections where they make no sense).",
 		"Do NOT invent file or asset paths. Reference ONLY exact paths listed in Project Assets / Code Map or new paths you explicitly define.",
 		"",
-		"CONTEXT BUDGET (CRITICAL FOR SMALL LOCAL MODELS): The local model has a small context window. Be maximally dense and economical — use crisp bullet points only, zero prose/essays, zero boilerplate, and never paste full code blocks. Target ~200–450 words total (or 1–2 short lines for greetings/trivial messages).",
+		"CONTEXT ECONOMY: Keep it high-signal and scannable (dense bullets, no conversational filler, no boilerplate, no pasting full existing files), but do NOT skimp on crucial engineering details, formulas, APIs, or pitfalls — give the weak model everything it needs to avoid mistakes. For simple greetings or trivial messages, keep it to 1–2 short lines.",
 		"",
 		"For any coding, architecture, debugging, or implementation task, structure the rewritten prompt with these concrete sections (in the user's language):",
 		"1. **Task & Smart Architectural Decisions** — clear goal and concrete technical choices resolved upfront (2–4 bullets).",
@@ -467,7 +467,7 @@ export async function improvePromptWithArchitect(options: {
 		userMessage,
 		options.signal,
 	);
-	const MAX_IMPROVED_CHARS = 4500;
+	const MAX_IMPROVED_CHARS = 8000;
 	const improvedText =
 		rawImprovedText.length <= MAX_IMPROVED_CHARS
 			? rawImprovedText

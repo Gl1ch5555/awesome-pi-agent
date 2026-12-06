@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.10] - 2026-12-06
+
+### Improved
+
+- **Balanced Prompt Improver (`architect`):** Relaxed the tight 200–450 word target and raised the safety cap from 4,500 to 8,000 chars so the architect model can transfer full technical depth, formulas, APIs, and pitfalls without truncating useful guidance, while staying high-signal and concise.
+
 ## [1.6.9] - 2026-12-06
 
 ### Improved
