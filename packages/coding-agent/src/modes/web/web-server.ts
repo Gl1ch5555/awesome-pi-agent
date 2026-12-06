@@ -73,6 +73,7 @@ export class PiWebServer {
 	private sseClients = new Set<ServerResponse>();
 	private unsubscribeSession: (() => void) | undefined;
 	private boundQuestionSession: AgentSession | undefined;
+	private pendingArchitectPrompt = false;
 	private pendingQuestion:
 		| {
 				id: string;
@@ -727,13 +728,25 @@ export class PiWebServer {
 				this.sendJson(res, 200, { ok: true });
 				return;
 			}
-			if (text === "/architect" || text.startsWith("/architect ")) {
-				const task = text.startsWith("/architect ") ? text.slice(11).trim() : "";
-				if (!task) {
-					this.broadcastRaw({ type: "system_notice", text: "Использование: /architect <задача>" });
+			const archMatch = text.match(/^\/architect(?:\s+([\s\S]*))?$/);
+			if (archMatch || (this.pendingArchitectPrompt && !text.startsWith("/"))) {
+				const task = archMatch ? (archMatch[1] ?? "").trim() : text;
+				if (archMatch && (task === "off" || task === "cancel")) {
+					this.pendingArchitectPrompt = false;
+					this.broadcastRaw({ type: "system_notice", text: "Режим архитектора отменён." });
 					this.sendJson(res, 200, { ok: true });
 					return;
 				}
+				if (archMatch && !task) {
+					this.pendingArchitectPrompt = true;
+					this.broadcastRaw({
+						type: "system_notice",
+						text: "Режим архитектора включён — отправьте задачу следующим сообщением (или /architect off для отмены).",
+					});
+					this.sendJson(res, 200, { ok: true });
+					return;
+				}
+				this.pendingArchitectPrompt = false;
 				this.sendJson(res, 200, { ok: true });
 				void (async () => {
 					try {

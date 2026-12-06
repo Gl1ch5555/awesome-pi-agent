@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.5] - 2026-12-06
+
+### Fixed
+
+- **Two-Mode `/architect` Input (`interactive-mode`, `web-server`):** Support both inline `/architect <task>` (including multiline prompts after `/architect`) and two-step `/architect` + Enter → next message as the architect task (cancelable via `Esc` or `/architect off`).
+
 ## [1.6.4] - 2026-12-06
 
 ### Added

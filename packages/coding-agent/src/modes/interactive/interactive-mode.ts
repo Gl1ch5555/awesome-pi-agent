@@ -590,6 +590,7 @@ export class InteractiveMode {
 
 	// Track if editor is in bash mode (text starts with !)
 	private isBashMode = false;
+	private pendingArchitectPrompt = false;
 
 	// Track current bash execution component
 	private bashComponent: BashExecutionComponent | undefined = undefined;
@@ -3452,6 +3453,9 @@ export class InteractiveMode {
 				this.editor.setText("");
 				this.isBashMode = false;
 				this.updateEditorBorderColor();
+			} else if (this.pendingArchitectPrompt) {
+				this.pendingArchitectPrompt = false;
+				this.showStatus("Architect mode cancelled");
 			} else if (!this.editor.getText().trim()) {
 				// Double-escape with empty editor triggers /tree, /fork, or nothing based on setting
 				const action = this.settingsManager.getDoubleEscapeAction();
@@ -3642,6 +3646,32 @@ export class InteractiveMode {
 			text = text.trim();
 			if (!text) return;
 
+			const architectMatch = text.match(/^\/architect(?:\s+([\s\S]*))?$/);
+			if (architectMatch) {
+				const task = (architectMatch[1] ?? "").trim();
+				this.editor.setText("");
+				if (task === "off" || task === "cancel") {
+					this.pendingArchitectPrompt = false;
+					this.showStatus("Architect mode cancelled");
+					return;
+				}
+				if (!task) {
+					this.pendingArchitectPrompt = true;
+					this.showStatus("Architect mode active — enter your task next (Esc or /architect off to cancel)");
+					this.ui.requestRender();
+					return;
+				}
+				this.pendingArchitectPrompt = false;
+				await this.handleArchitectCommand(task);
+				return;
+			}
+			if (this.pendingArchitectPrompt && !text.startsWith("/")) {
+				this.pendingArchitectPrompt = false;
+				this.editor.setText("");
+				await this.handleArchitectCommand(text);
+				return;
+			}
+
 			// Handle commands
 			if (text === "/settings") {
 				this.showSettingsSelector();
@@ -3718,12 +3748,6 @@ export class InteractiveMode {
 				const targetPath = text.startsWith("/map ") ? text.slice(5).trim() : undefined;
 				this.editor.setText("");
 				this.handleMapCommand(targetPath);
-				return;
-			}
-			if (text === "/architect" || text.startsWith("/architect ")) {
-				const task = text.startsWith("/architect ") ? text.slice(11).trim() : "";
-				this.editor.setText("");
-				await this.handleArchitectCommand(task);
 				return;
 			}
 			if (text === "/thinking" || text.startsWith("/thinking ")) {
