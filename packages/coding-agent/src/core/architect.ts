@@ -189,6 +189,12 @@ export function formatRecentConversationForArchitect(
 				.map((b) => b.text)
 				.join(" ");
 		}
+		if (msg.role === "user") {
+			const specIdx = text.indexOf("\n\n[Architect specification (");
+			if (specIdx !== -1) {
+				text = text.slice(0, specIdx).replace(/^\[Original request\]\s*/i, "");
+			}
+		}
 		text = text.replace(/\s+/g, " ").trim();
 		if (!text) continue;
 		if (text.length > maxPerMessageChars) {
@@ -441,24 +447,31 @@ export async function improvePromptWithArchitect(options: {
 		"If the user's message is ONLY a greeting, casual small talk, or a simple conversational question with no coding/engineering task, keep the rewritten prompt brief and natural (do NOT force heavy architecture, file trees, or pitfall sections where they make no sense).",
 		"Do NOT invent file or asset paths. Reference ONLY exact paths listed in Project Assets / Code Map or new paths you explicitly define.",
 		"",
+		"CONTEXT BUDGET (CRITICAL FOR SMALL LOCAL MODELS): The local model has a small context window. Be maximally dense and economical — use crisp bullet points only, zero prose/essays, zero boilerplate, and never paste full code blocks. Target ~200–450 words total (or 1–2 short lines for greetings/trivial messages).",
+		"",
 		"For any coding, architecture, debugging, or implementation task, structure the rewritten prompt with these concrete sections (in the user's language):",
-		"1. **Task & Smart Architectural Decisions** — clear goal and concrete technical choices resolved upfront.",
-		"2. **Best Practices & How to Implement It Properly** — share your deep domain knowledge: optimal architecture, exact APIs/hooks/methods for this stack/version, key formulas/algorithms/data structures, state & lifecycle flow, and UX/performance polish.",
-		"3. **Files, Scenes & Exact Asset Paths** — exact files to create or modify and exact relative paths to real project assets.",
-		"4. **Mistakes to Avoid (Pitfalls & Anti-Patterns)** — a dedicated, explicit block warning the local model about specific mistakes it could theoretically make on THIS task and stack (e.g., common bugs, wrong APIs/versions, frame-rate/async/race-condition traps, missing wiring/exports, edge cases, silent failures) and how to avoid each one.",
-		"5. **Ordered Implementation Steps & Verification** — atomic numbered steps and exact commands/checks to verify the result works.",
+		"1. **Task & Smart Architectural Decisions** — clear goal and concrete technical choices resolved upfront (2–4 bullets).",
+		"2. **Best Practices & How to Implement It Properly** — high-signal domain knowledge: optimal architecture, exact APIs/hooks/methods for this stack/version, key formulas/algorithms, and state/lifecycle flow (concise bullets).",
+		"3. **Files, Scenes & Exact Asset Paths** — exact files to create/modify and exact relative paths to real project assets.",
+		"4. **Mistakes to Avoid (Pitfalls & Anti-Patterns)** — compact 1-line warnings (`Pitfall -> How to avoid`) for specific bugs the local model could make on THIS task/stack (wrong APIs/versions, frame-rate/async/race traps, missing wiring/exports, edge cases, silent failures).",
+		"5. **Ordered Implementation Steps & Verification** — short numbered steps and exact verification commands/checks.",
 		"",
 		"Output ONLY the final improved prompt text in the user's language, ready to be executed directly by the local coding model.",
 	].join("\n");
 
 	const userMessage = `[ONE-SHOT PROMPT REWRITE — DO NOT ASK QUESTIONS, OUTPUT ONLY THE IMPROVED EXECUTABLE PROMPT]\n\nUser request:\n${raw}${recentSection}\n\n${projectContext}`;
-	const improvedText = await callArchitectPlainText(
+	const rawImprovedText = await callArchitectPlainText(
 		options.modelRuntime,
 		resolved.model,
 		systemPrompt,
 		userMessage,
 		options.signal,
 	);
+	const MAX_IMPROVED_CHARS = 4500;
+	const improvedText =
+		rawImprovedText.length <= MAX_IMPROVED_CHARS
+			? rawImprovedText
+			: `${rawImprovedText.slice(0, MAX_IMPROVED_CHARS).replace(/\n[^\n]*$/, "").trimEnd()}\n... (truncated for context budget)`;
 
 	return {
 		improved: true,

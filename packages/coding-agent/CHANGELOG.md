@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.6.9] - 2026-12-06
+
+### Improved
+
+- **Context-Economical Prompt Improver (`architect`):** Enforced strict bullet-only density (~200–450 words target) and a 4,500-char hard cap on `improvePromptWithArchitect` output so weak/local models with small context windows never get flooded, and stripped previous `[Architect specification]` blocks from recent-turn history passed to the architect.
+
 ## [1.6.8] - 2026-12-06
 
 ### Improved
