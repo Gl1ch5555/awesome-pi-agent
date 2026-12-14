@@ -13,6 +13,11 @@ import {
 	Text,
 	type WheelScrollLines,
 } from "@earendil-works/pi-tui";
+import {
+	ECONOMY_DESCRIPTIONS,
+	ECONOMY_KEYS,
+	type EconomySettings,
+} from "../../../core/economy-settings.ts";
 import { formatHttpIdleTimeoutMs, formatProxySummary, HTTP_IDLE_TIMEOUT_CHOICES } from "../../../core/http-dispatcher.ts";
 import type { ProxySettings } from "../../../core/settings-schema.ts";
 import { SETTINGS_DEFAULTS } from "../../../core/settings-defaults.ts";
@@ -72,6 +77,21 @@ const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
 	Object.entries(DEFAULT_PROJECT_TRUST_LABELS).map(([value, label]) => [label, value as DefaultProjectTrust]),
 );
 
+const ECONOMY_LABELS: Record<keyof EconomySettings, string> = {
+	smartContext: "Smart context",
+	readCache: "Read cache",
+	adaptivePrompt: "Adaptive prompt",
+	smartOutput: "Smart output",
+	antiLoop: "Anti-loop",
+	smartThinking: "Smart thinking",
+	lazyTools: "Lazy tools",
+	smartMemory: "Smart memory",
+	statistics: "Statistics (/usage)",
+	autoVerify: "Auto verify",
+	speed: "Speed (inline)",
+	detailedStats: "Detailed stats (inline)",
+};
+
 export interface SettingsConfig {
 	autoCompact: boolean;
 	defaultModel: string;
@@ -119,6 +139,7 @@ export interface SettingsConfig {
 	proxy?: ProxySettings;
 	search?: SearchSettings;
 	memory?: Required<MemorySettings>;
+	economy?: EconomySettings;
 	codemodeEnabled?: boolean;
 	questionsEnabled?: boolean;
 	architect?: Required<ArchitectSettings>;
@@ -182,6 +203,7 @@ export interface SettingsCallbacks {
 	onOpenProviders?: () => void;
 	onOpenSync?: () => void;
 	onMemorySettingsChange?: (patch: Partial<MemorySettings>) => void;
+	onEconomyChange?: (patch: Partial<EconomySettings>) => void;
 	onCodemodeEnabledChange?: (enabled: boolean) => void;
 	onQuestionsEnabledChange?: (enabled: boolean) => void;
 	onArchitectSettingsChange?: (patch: Partial<ArchitectSettings>) => void;
@@ -929,6 +951,13 @@ export class SettingsSelectorComponent extends Container {
 				currentValue: String(config.memory?.nudgeInterval ?? SETTINGS_DEFAULTS.memory.nudgeInterval),
 				values: ["5", "10", "20", "0"],
 			},
+			...ECONOMY_KEYS.map((key) => ({
+				id: `economy-${key}`,
+				label: ECONOMY_LABELS[key],
+				description: ECONOMY_DESCRIPTIONS[key],
+				currentValue: String(config.economy?.[key] ?? SETTINGS_DEFAULTS.economy[key]),
+				values: ["true", "false"],
+			})),
 			{
 				id: "codemode-enabled",
 				label: "Experimental Code Mode",
@@ -1245,6 +1274,11 @@ export class SettingsSelectorComponent extends Container {
 			10,
 			getSettingsListTheme(),
 			(id, newValue) => {
+				const economyKey = ECONOMY_KEYS.find((key) => id === `economy-${key}`);
+				if (economyKey) {
+					callbacks.onEconomyChange?.({ [economyKey]: newValue === "true" });
+					return;
+				}
 				switch (id) {
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");

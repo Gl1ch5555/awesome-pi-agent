@@ -369,6 +369,10 @@ export class FooterComponent implements Component {
 			lines = [pwdLine, dimStatsLeft + dimRemainder];
 		}
 
+		const usage = this.session.getEconomyUsage?.(false);
+		const info = [usage?.speed, usage?.details].filter(Boolean).join(" · ");
+		if (info) lines.push(truncateToWidth(theme.fg("dim", info), width, "..."));
+
 		// Add extension statuses on a single line, sorted by key alphabetically
 		const extensionStatuses = this.footerData.getExtensionStatuses();
 		if (extensionStatuses.size > 0) {

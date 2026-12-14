@@ -1,5 +1,6 @@
 import { setKeybindings } from "@earendil-works/pi-tui";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { ECONOMY_DEFAULTS } from "../src/core/economy-settings.ts";
 import { KeybindingsManager } from "../src/core/keybindings.ts";
 import {
 	type SettingsCallbacks,
@@ -21,6 +22,37 @@ describe("SettingsSelectorComponent", () => {
 	afterEach(() => {
 		harness?.cleanup();
 		harness = undefined;
+	});
+
+	it.each([
+		["smartContext", "Smart context"],
+		["readCache", "Read cache"],
+		["adaptivePrompt", "Adaptive prompt"],
+		["smartOutput", "Smart output"],
+		["antiLoop", "Anti-loop"],
+		["smartThinking", "Smart thinking"],
+		["lazyTools", "Lazy tools"],
+		["smartMemory", "Smart memory"],
+		["statistics", "Statistics (/usage)"],
+		["autoVerify", "Auto verify"],
+		["speed", "Speed (inline)"],
+		["detailedStats", "Detailed stats (inline)"],
+	] as const)("toggles economy.%s in both directions", (key, label) => {
+		const onEconomyChange = vi.fn();
+		const config = {
+			economy: ECONOMY_DEFAULTS,
+			warnings: {},
+			availableDefaultModels: [],
+			availableThinkingLevels: [],
+			modelThinkingLevels: {},
+			availableThemes: [],
+		} as unknown as SettingsConfig;
+		const callbacks = { onEconomyChange } as unknown as SettingsCallbacks;
+		const list = new SettingsSelectorComponent(config, callbacks).getSettingsList();
+		for (const character of label) list.handleInput(character);
+		list.handleInput("\r");
+		list.handleInput("\r");
+		expect(onEconomyChange.mock.calls.flat()).toEqual([{ [key]: !ECONOMY_DEFAULTS[key] }, { [key]: ECONOMY_DEFAULTS[key] }]);
 	});
 
 	it("cycles through fullscreen settings", () => {

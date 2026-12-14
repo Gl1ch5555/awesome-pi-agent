@@ -33,12 +33,13 @@ import {
 import { CODEMODE_SOURCE_GRAMMAR } from "@earendil-works/pi-codemode/source";
 import { type Static, Type } from "typebox";
 import { getDocsPath } from "../../config.ts";
+import { CODEMODE_GUIDANCE } from "../../core/codemode-guidance.ts";
 import type { ToolDefinition, ToolLoadout, ToolLoadoutChanges, ToolNamespace } from "../../core/extensions/types.ts";
 import type { ModelRegistry } from "../../core/model-registry.ts";
 import { SETTINGS_DEFAULTS } from "../../core/settings-defaults.ts";
 import type { CodemodeMode } from "../../core/settings-manager.ts";
-import { type TypeBoxAgentTool, wrapToolDefinition } from "../../core/tools/tool-definition-wrapper.ts";
 import { TOOL_LABEL_DESCRIPTION } from "../../core/tools/render-utils.ts";
+import { type TypeBoxAgentTool, wrapToolDefinition } from "../../core/tools/tool-definition-wrapper.ts";
 import { loadCodemodeExecutor } from "./execute.lazy.ts";
 import { codemodeRenderers } from "./renderer.ts";
 
@@ -116,10 +117,7 @@ export interface CodemodeToolDetails {
 
 export const codemodeToolSystemPromptContribution = {
 	snippet: "Run JavaScript that calls other tools",
-	guidelines: [
-		"Default to `codemode` for any exploration, multi-file reading, search+read chains, or 2+ bash/powershell commands: start by mapping structure with `await outline(path)` and batching calls with `Promise.allSettled` instead of calling `read`/`grep`/`find`/`bash` one by one.",
-		"Keep each script under ~80 lines (split big workflows into multiple focused scripts) and use direct `edit`/`write` for large file changes.",
-	],
+	guidelines: [CODEMODE_GUIDANCE],
 } as const;
 
 /** The reference for scripts: globals, tool results, `store()`, the `models` API, and limits. */

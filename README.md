@@ -18,6 +18,8 @@
 
 ## Experimental & Unique Features
 
+**1.7 · Economy and usage.** In `/settings`, independently toggle smart context, duplicate read reduction, adaptive prompts, shell log summaries, loop warnings, adaptive reasoning, deferred tools, memory review filtering, `/usage`, extra file checks, speed and detailed response statistics. `tok/s` is output divided by full request time (including latency), not instantaneous decoding speed. `/usage` separates provider totals from approximate text sizes; architect and review counters cover only intervals with reporting enabled since opening the session. Disable speed, detailed stats and the report separately. No telemetry service is required.
+
 `pi-awesome` focuses on **speed and token efficiency** — giving you and the model zero-overhead local tools and instant workflows instead of wasting context or round-trips.
 
 ### 1. Experimental Code Mode (`codemode`)
@@ -183,6 +185,8 @@ npm --prefix packages/coding-agent exec -- vitest run test/awesome-features.test
 ---
 
 ## Экспериментальные и уникальные фичи
+
+**1.7 · Экономия и статистика.** В `/settings` отдельно переключаются сокращение контекста и повторных чтений, адаптивный промпт, сжатие логов, предупреждения о циклах, автоматическая глубина мышления, отложенная загрузка инструментов, фильтр проверки памяти, `/usage`, дополнительные проверки файлов, скорость и подробности ответа. `tok/s` — число выходных токенов за всё время запроса с учётом ожидания. `/usage` разделяет счётчики провайдера и примерный размер текста. Счётчики архитектора и памяти учитывают только периоды с включённым отчётом с момента открытия сессии. Скорость, подробности и отчёт можно скрыть независимо. Внешней телеметрии нет.
 
 Главный упор в `pi-awesome` — **скорость разработки и экономия токенов**: локальные инструменты с нулевым оверхедом и мгновенное управление без лишних ходов LLM.
 

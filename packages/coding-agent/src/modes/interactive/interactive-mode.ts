@@ -3792,6 +3792,12 @@ export class InteractiveMode {
 				this.editor.setText("");
 				return;
 			}
+			if (text === "/usage") {
+				const { report, speed, details } = this.session.getEconomyUsage();
+				this.showStatus(report ? [report, speed, details].filter(Boolean).join("\n") : "Usage report disabled in /settings");
+				this.editor.setText("");
+				return;
+			}
 			if (text === "/session") {
 				this.handleSessionCommand();
 				this.editor.setText("");
@@ -5718,6 +5724,7 @@ export class InteractiveMode {
 					proxy: this.settingsManager.getProxySettings(),
 					search: this.settingsManager.getSearchSettings(),
 					memory: this.settingsManager.getMemorySettings(),
+					economy: this.settingsManager.getEconomySettings(),
 					codemodeEnabled: this.settingsManager.getCodemodeEnabled(),
 					questionsEnabled: this.settingsManager.getQuestionsEnabled(),
 					architect: this.settingsManager.getArchitectSettings(),
@@ -5947,6 +5954,10 @@ export class InteractiveMode {
 					},
 					onMemorySettingsChange: (patch) => {
 						this.settingsManager.setMemorySettings(patch);
+						this.triggerAutoSyncPush();
+					},
+					onEconomyChange: (patch) => {
+						this.settingsManager.setEconomySettings(patch);
 						this.triggerAutoSyncPush();
 					},
 					onCodemodeEnabledChange: (enabled) => {

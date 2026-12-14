@@ -82,6 +82,9 @@ import {
 import { DEFAULT_THINKING_LEVEL, THINKING_LEVEL_OPTIONS } from "./defaults.ts";
 import { exportSessionToHtml, type ToolHtmlRenderer } from "./export-html/index.ts";
 import { createToolHtmlRenderer } from "./export-html/tool-renderer.ts";
+import { compactDocs, lighterThinking, trivialMessage } from "./turn-economy.ts";
+import { optimizeContext } from "./economy-context.ts";
+import { countUsage, usageLine, usageReport } from "./economy-usage.ts";
 import { type MemoryReviewResult, runMemoryReview } from "./memory-review.ts";
 import { formatMemoryPromptSection } from "./memory-store.ts";
 import {
@@ -547,6 +550,10 @@ export class AgentSession {
 	/** Prompt options after before_agent_start mutations for the active run. */
 	private _runSystemPromptOptions?: NormalizedBuildSystemPromptOptions;
 
+	private _manualThinking = false;
+	private _lazyTools = new Set<string>();
+	private _lazyToolsEnabled = false;
+	private _lazyAddedSearch = false;
 	private _turnsSinceMemoryReview = 0;
 	private _memoryUsedInCurrentRun = false;
 	private _skillManagedInCurrentRun = false;
@@ -923,7 +930,18 @@ export class AgentSession {
 			let { previous, context, projection } = await prepare();
 			const model = previous?.model ?? this.agent.state.model;
 			const thinkingLevel = previous?.thinkingLevel ?? this.agent.state.thinkingLevel;
-			if (!isVirtualModel(model)) return { ...previous, context, model, thinkingLevel };
+			if (!isVirtualModel(model)) {
+				const adapt =
+					this.settingsManager.getEconomySettings().smartThinking &&
+					model.reasoning &&
+					thinkingLevel === DEFAULT_THINKING_LEVEL &&
+					!this._manualThinking &&
+					previous?.thinkingLevel === undefined &&
+					!this.settingsManager.getDefaultThinkingLevel() &&
+					!this.settingsManager.getModelThinkingLevel(model.provider, model.id);
+				const effort = adapt ? lighterThinking(context.messages, getSupportedThinkingLevels(model)) : undefined;
+				return { ...previous, context, model, thinkingLevel: effort ?? thinkingLevel };
+			}
 
 			// The selection stays in agent state; only this request uses the routed model. A routing
 			// failure rejects, which ends the run with an error response. Only messages the user wrote
@@ -1707,6 +1725,7 @@ export class AgentSession {
 	}
 
 	private _getToolExposure(name: string): ToolExposure {
+		if (this._lazyTools.has(name)) return "deferred";
 		return this._toolDefinitions.get(name)?.definition.exposure ?? "direct";
 	}
 
@@ -1857,6 +1876,16 @@ export class AgentSession {
 		return Array.from(unique);
 	}
 
+	private _updateAdaptiveDocs(enabled: boolean): void {
+		const { sections, customPrompt, selectedTools } = this._baseSystemPromptOptions;
+		if (customPrompt || enabled === (sections.docs !== undefined)) return;
+		if (enabled) {
+			sections.docs = compactDocs(selectedTools.some((name) => ["read", "bash", "powershell"].includes(name)));
+		} else {
+			delete sections.docs;
+		}
+	}
+
 	private _rebuildSystemPrompt(toolNames: string[]): void {
 		const validToolNames = toolNames.filter((name) => this._toolRegistry.has(name));
 		const toolSnippets: Record<string, string> = {};
@@ -1895,6 +1924,7 @@ export class AgentSession {
 			toolGuidelines: Object.fromEntries(this._toolPromptGuidelines),
 			promptGuidelines,
 		});
+		this._updateAdaptiveDocs(this.settingsManager.getEconomySettings().adaptivePrompt);
 	}
 
 	/**
@@ -1939,7 +1969,8 @@ export class AgentSession {
 	private _installHiddenDeclarationsProjection(): void {
 		const previousTransformContext = this.agent.transformContext;
 		this.agent.transformContext = async (messages, signal) => {
-			const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
+			const source = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
+			const transformed = optimizeContext(source, this.settingsManager.getEconomySettings());
 			const hidden = this._hiddenDeclarations;
 			if (hidden.size === 0) return transformed;
 			return transformed.map((message) => {
@@ -2016,6 +2047,10 @@ export class AgentSession {
 			),
 		);
 		// Ignores names that are not registered.
+		if (!names.includes("tool_search")) {
+			// A pre-economy transcript may not have a discovery tool.
+			this._lazyTools.clear();
+		}
 		this._setActiveTools(names);
 	}
 
@@ -2097,6 +2132,15 @@ export class AgentSession {
 			await this._checkCompaction(lastAssistant, false);
 		}
 
+		// Both UIs can change settings during a run. Reconcile only before a new run,
+		// never on a tool continuation or a queued steering message.
+		const { adaptivePrompt, lazyTools } = this.settingsManager.getEconomySettings();
+		if (lazyTools !== this._lazyToolsEnabled) {
+			const { memoryPrompt } = this._baseSystemPromptOptions;
+			this._configureLazyTools(this.getActiveToolNames(), lazyTools);
+			this._baseSystemPromptOptions.memoryPrompt = memoryPrompt;
+		}
+		this._updateAdaptiveDocs(adaptivePrompt);
 		const selectedToolsBefore = this._baseSystemPromptOptions.selectedTools;
 		const result = await this._extensionRunner.emitBeforeAgentStart(trigger, this._baseSystemPromptOptions);
 		// Handlers may edit event.systemPromptOptions.selectedTools or call setActiveTools(),
@@ -2360,6 +2404,7 @@ export class AgentSession {
 			this._emit({ type: "prompt_improve_start", modelId: configuredModel });
 			try {
 				const improved = await improvePromptWithArchitect({
+					onUsage: (usage) => { if (this.settingsManager.getEconomySettings().statistics) this._architectTokens += countUsage(usage); },
 					userPrompt: expandedText,
 					cwd: this._cwd,
 					agentDir: this.settingsManager.getAgentDir(),
@@ -2796,7 +2841,7 @@ export class AgentSession {
 		// Apply thinking level for the new model.
 		// Per-model thinking level overrides take priority over the global default.
 		// Model persistence does not implicitly rewrite the global thinking default.
-		this.setThinkingLevel(thinkingLevel);
+		this._applyThinkingLevel(thinkingLevel);
 
 		await this._emitModelSelect(model, previousModel, "set");
 	}
@@ -2861,7 +2906,7 @@ export class AgentSession {
 		// - Per-model thinking level overrides take priority over the global default
 		// setThinkingLevel clamps to model capabilities.
 		// Model persistence does not implicitly rewrite the global thinking default.
-		this.setThinkingLevel(thinkingLevel);
+		this._applyThinkingLevel(thinkingLevel);
 
 		await this._emitModelSelect(next.model, currentModel, "cycle");
 
@@ -2889,7 +2934,7 @@ export class AgentSession {
 
 		// Apply thinking level for the new model.
 		// Model persistence does not implicitly rewrite the global thinking default.
-		this.setThinkingLevel(thinkingLevel);
+		this._applyThinkingLevel(thinkingLevel);
 
 		await this._emitModelSelect(nextModel, currentModel, "cycle");
 
@@ -2907,6 +2952,11 @@ export class AgentSession {
 	 * Persists the requested level to global defaults only when options.persist is true.
 	 */
 	setThinkingLevel(level: ThinkingLevel, options: ModelMutationOptions = {}): void {
+		this._manualThinking = true;
+		this._applyThinkingLevel(level, options);
+	}
+
+	private _applyThinkingLevel(level: ThinkingLevel, options: ModelMutationOptions = {}): void {
 		const availableLevels = this.getAvailableThinkingLevels();
 		const effectiveLevel = availableLevels.includes(level) ? level : this._clampThinkingLevel(level, availableLevels);
 
@@ -3914,6 +3964,43 @@ export class AgentSession {
 		// Pending tools that are registered now become active.
 		nextActiveToolNames.push(...this._pendingToolNames);
 
+		if (options?.includeAllExtensionTools || !this._toolRegistry.has("tool_search")) {
+			this._configureLazyTools(nextActiveToolNames, this.settingsManager.getEconomySettings().lazyTools);
+		} else {
+			this._setActiveTools([...new Set(nextActiveToolNames)]);
+		}
+	}
+
+	private _configureLazyTools(names: string[], enabled: boolean): void {
+		const nextActiveToolNames = names.filter((name) => !this._lazyAddedSearch || name !== "tool_search");
+		nextActiveToolNames.push(...this._lazyTools);
+		this._lazyTools.clear();
+		this._lazyAddedSearch = false;
+		this._lazyToolsEnabled = enabled;
+		if (
+			enabled &&
+			!this._allowedTools &&
+			this._toolRegistry.has("tool_search") &&
+			this._getToolExposure("tool_search") === "model-only" &&
+			!this._defaultToolModifiers.includes("-tool_search")
+		) {
+			for (const name of ["web_search", "web_fetch", "skill_manage"]) {
+				if (
+					nextActiveToolNames.includes(name) &&
+					this._getToolExposure(name) === "direct" &&
+					!this._restoredToolNames.has(name) &&
+					!this._defaultToolModifiers.includes(`+${name}`)
+				) {
+					this._lazyTools.add(name);
+				}
+			}
+			if (this._lazyTools.size) {
+				this._lazyAddedSearch = !nextActiveToolNames.includes("tool_search");
+				const eager = nextActiveToolNames.filter((name) => !this._lazyTools.has(name));
+				this._setActiveTools([...new Set([...eager, "tool_search"])]);
+				return;
+			}
+		}
 		this._setActiveTools([...new Set(nextActiveToolNames)]);
 	}
 
@@ -3945,6 +4032,8 @@ export class AgentSession {
 				)
 			: createAllToolDefinitions(this._cwd, {
 					read: { autoResizeImages, hashline: true },
+					write: { autoVerify: () => this.settingsManager.getEconomySettings().autoVerify },
+					edit: { autoVerify: () => this.settingsManager.getEconomySettings().autoVerify },
 					bash: { commandPrefix: shellCommandPrefix, shellPath },
 					memory: {
 						getAgentDir: () => this.settingsManager.getAgentDir(),
@@ -3955,6 +4044,7 @@ export class AgentSession {
 					askArchitect: {
 						consult: (req, signal) =>
 							consultArchitect({
+								onUsage: (usage) => { if (this.settingsManager.getEconomySettings().statistics) this._architectTokens += countUsage(usage); },
 								...req,
 								cwd: this._cwd,
 								agentDir: this.settingsManager.getAgentDir(),
@@ -4005,6 +4095,7 @@ export class AgentSession {
 	): Promise<{ planPath: string; planContent: string; preview: string; modelId: string }> {
 		try {
 			const res = await runArchitectPlan({
+				onUsage: (usage) => { if (this.settingsManager.getEconomySettings().statistics) this._architectTokens += countUsage(usage); },
 				task,
 				cwd: this._cwd,
 				agentDir: this.settingsManager.getAgentDir(),
@@ -4630,6 +4721,27 @@ export class AgentSession {
 		return result;
 	}
 
+	private _architectTokens = 0;
+	private _reviewTokens = 0;
+
+	/** Avoid computing full-session stats on every terminal redraw. */
+	getEconomyUsage(includeReport = true) {
+		const flags = this.settingsManager.getEconomySettings();
+		const last = flags.speed || flags.detailedStats ? this.messages.findLast((m) => m.role === "assistant") : undefined;
+		const line = usageLine(last, flags);
+		if (!includeReport || !flags.statistics) return { ...line, report: "" };
+		let warming = 0;
+		for (const entry of this.sessionManager.getEntries()) {
+			if (entry.type === "usage" && entry.kind === "cache_warm") warming += countUsage(entry.usage);
+		}
+		const messages = optimizeContext(this.messages, flags);
+		const tools = getCurrentTools(messages.filter((m) => m.role === "system"));
+		const report = usageReport(this.getSessionStats(), messages, this.systemPrompt, JSON.stringify(tools.filter((t) => !this._hiddenDeclarations.has(t.name))), {
+			architect: this._architectTokens, memory: this._reviewTokens, warming,
+		});
+		return { ...line, report };
+	}
+
 	/**
 	 * Get session statistics. Aggregates over ALL session entries (including
 	 * history that was compacted away), so token/cost totals reflect what was
@@ -4853,6 +4965,13 @@ export class AgentSession {
 			return;
 		}
 
+		if (
+			this.settingsManager.getEconomySettings().smartMemory &&
+			!trigger.images?.length &&
+			this._toolCallsInCurrentRun === 0 &&
+			trivialMessage(trigger.prompt)
+		) return;
+
 		this._turnsSinceMemoryReview += 1;
 		const toolThresholdHit =
 			settings.skillReviewMinToolCalls > 0 && this._toolCallsInCurrentRun >= settings.skillReviewMinToolCalls;
@@ -4936,6 +5055,7 @@ export class AgentSession {
 					signal: controller.signal,
 				});
 
+				if (this.settingsManager.getEconomySettings().statistics) this._reviewTokens += countUsage(result.usage);
 				if (!this._disposed && !result.aborted) {
 					this._emit({
 						type: "memory_review_end",

@@ -862,6 +862,71 @@
         }
       }
     },
+    "economy": {
+      "type": "object",
+      "properties": {
+        "smartContext": {
+          "type": "boolean",
+          "description": "Trim older context to reduce token use.",
+          "default": false
+        },
+        "readCache": {
+          "type": "boolean",
+          "description": "Reuse reads of unchanged files.",
+          "default": true
+        },
+        "adaptivePrompt": {
+          "type": "boolean",
+          "description": "Adapt prompt instructions to the task.",
+          "default": true
+        },
+        "smartOutput": {
+          "type": "boolean",
+          "description": "Condense large tool results.",
+          "default": true
+        },
+        "antiLoop": {
+          "type": "boolean",
+          "description": "Detect repeated unproductive actions.",
+          "default": true
+        },
+        "smartThinking": {
+          "type": "boolean",
+          "description": "Adapt reasoning effort to the task.",
+          "default": false
+        },
+        "lazyTools": {
+          "type": "boolean",
+          "description": "Load tool definitions on demand.",
+          "default": false
+        },
+        "smartMemory": {
+          "type": "boolean",
+          "description": "Select relevant memories for the task.",
+          "default": true
+        },
+        "statistics": {
+          "type": "boolean",
+          "description": "Enable usage statistics via /usage. Inline displays are independent.",
+          "default": true
+        },
+        "autoVerify": {
+          "type": "boolean",
+          "description": "Automatically verify changes.",
+          "default": false
+        },
+        "speed": {
+          "type": "boolean",
+          "description": "Show generation speed inline.",
+          "default": true
+        },
+        "detailedStats": {
+          "type": "boolean",
+          "description": "Show detailed usage statistics inline.",
+          "default": false
+        }
+      }
+    },
     "questions": {
       "type": "object",
       "properties": {

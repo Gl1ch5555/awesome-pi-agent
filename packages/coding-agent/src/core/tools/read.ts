@@ -113,7 +113,7 @@ function toReadOutput(content: (TextContent | ImageContent)[]): ReadToolOutput {
 	return image ? { type: "image", data: image.data, mimeType: image.mimeType, note: text } : text;
 }
 
-/** The lines a read shows, with the file's line count; line counts follow `text.split("\n")`. */
+/** The lines a read shows, with the file's line count; hashline mode excludes the synthetic row after a final LF. */
 interface SelectedLines {
 	totalFileLines: number;
 	truncation: TruncationResult;
@@ -133,8 +133,14 @@ function isStreamableRange(offset: number | undefined, limit: number | undefined
 }
 
 /** Select lines from a whole file in memory: for operations without createReadStream and unusual ranges. */
-function selectLinesFromBuffer(buffer: Buffer, startLine: number, limit: number | undefined): SelectedLines {
+function selectLinesFromBuffer(
+	buffer: Buffer,
+	startLine: number,
+	limit: number | undefined,
+	hashline: boolean,
+): SelectedLines {
 	const allLines = buffer.toString("utf-8").split("\n");
+	if (hashline && allLines.length > 1 && allLines.at(-1) === "") allLines.pop();
 	const endLine = limit === undefined ? undefined : Math.min(startLine + limit, allLines.length);
 	const truncation = truncateHead(allLines.slice(startLine, endLine).join("\n"));
 	const firstLineBytes = truncation.firstLineExceedsLimit ? Buffer.byteLength(allLines[startLine], "utf-8") : 0;
@@ -150,6 +156,7 @@ async function selectLinesFromStream(
 	startLine: number,
 	limit: number | undefined,
 	signal: AbortSignal | undefined,
+	hashline: boolean,
 ): Promise<SelectedLines> {
 	const endLine = limit === undefined ? Number.POSITIVE_INFINITY : startLine + limit;
 	// Non-fatal UTF-8 that keeps a byte order mark decodes like Buffer.toString("utf-8").
@@ -216,20 +223,23 @@ async function selectLinesFromStream(
 		if (selectionStart !== -1) selectedBytes += Buffer.byteLength(text.slice(selectionStart), "utf-8");
 	};
 
+	let endsWithNewline = false;
 	for await (const chunk of chunks) {
+		if (chunk.length) endsWithNewline = chunk.at(-1) === 10;
 		// Leaving the loop closes the stream.
 		if (signal?.aborted) throw new Error("Operation aborted");
 		select(decoder.decode(chunk, { stream: true }));
 	}
 	select(decoder.decode());
-	if (line >= startLine && line < endLine) finishLine();
+	const omitFinalLine = hashline && endsWithNewline;
+	if (!omitFinalLine && line >= startLine && line < endLine) finishLine();
 	const truncation: TruncationResult = {
 		...truncateHead(storedLines.join("\n")),
 		// truncateHead's counts for the joined selected lines, which drop a trailing empty line.
 		totalLines: selectedBytes === 0 ? 0 : selectedLines - (lastLineEmpty ? 1 : 0),
 		totalBytes: selectedBytes,
 	};
-	return { totalFileLines: line + 1, truncation, firstLineBytes };
+	return { totalFileLines: omitFinalLine ? line : line + 1, truncation, firstLineBytes };
 }
 
 export function createReadToolDefinition(
@@ -303,6 +313,7 @@ export function createReadToolDefinition(
 								// Read text content. Convert offset from 1-indexed input to 0-indexed line access.
 								const startLine = offset ? Math.max(0, offset - 1) : 0;
 								const startLineDisplay = startLine + 1;
+								const useHashline = hashline ?? options?.hashline ?? false;
 								const { totalFileLines, truncation, firstLineBytes } =
 									ops.createReadStream && isStreamableRange(offset, limit)
 										? await selectLinesFromStream(
@@ -310,8 +321,9 @@ export function createReadToolDefinition(
 												startLine,
 												limit,
 												signal,
+												useHashline,
 											)
-										: selectLinesFromBuffer(await ops.readFile(absolutePath), startLine, limit);
+										: selectLinesFromBuffer(await ops.readFile(absolutePath), startLine, limit, useHashline);
 								if (aborted) return;
 								// Check if offset is out of bounds.
 								if (startLine >= totalFileLines) {
@@ -320,7 +332,7 @@ export function createReadToolDefinition(
 								// A user-specified limit is honored before truncation.
 								const userLimitedLines =
 									limit === undefined ? undefined : Math.min(startLine + limit, totalFileLines) - startLine;
-								const useHashline = hashline ?? options?.hashline ?? false;
+
 								const displayBody =
 									useHashline && !truncation.firstLineExceedsLimit
 										? formatLinesWithHash(truncation.content, startLineDisplay)

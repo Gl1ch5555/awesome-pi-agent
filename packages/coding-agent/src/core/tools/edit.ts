@@ -8,7 +8,7 @@ import {
 	generateEditDiff,
 	normalizeToLF,
 } from "./edit-diff.ts";
-import { collectPostEditDiagnostics } from "./diagnostics.ts";
+import { postMutationFeedback } from "./diagnostics.ts";
 import { applyHashlineOrExactEdits, computeLineHash, type HashlineEdit } from "./hashline.ts";
 import { withFileMutationQueue } from "./file-mutation-queue.ts";
 import { resolveToCwd } from "./path-utils.ts";
@@ -112,6 +112,8 @@ export interface EditToolOptions {
 	operations?: EditOperations;
 	/** Run fast zero-token local diagnostics after edit. Default: true */
 	diagnostics?: boolean;
+	/** Live opt-in to bounded, syntax-only verification for local files. */
+	autoVerify?: () => boolean;
 }
 
 function prepareEditArguments(input: unknown): EditToolInput {
@@ -225,10 +227,9 @@ export function createEditToolDefinition(
 				await ops.writeFile(absolutePath, finalContent);
 				throwIfAborted();
 
-				const diagNote =
-					options?.diagnostics !== false && !options?.operations
-						? await collectPostEditDiagnostics(absolutePath, ctx?.cwd || cwd)
-						: undefined;
+				const diagNote = options?.operations
+					? undefined
+					: await postMutationFeedback(absolutePath, ctx?.cwd || cwd, finalContent, options);
 
 				const usedHashline = edits.some(
 					(e) =>

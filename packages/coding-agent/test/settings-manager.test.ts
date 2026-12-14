@@ -25,6 +25,32 @@ describe("SettingsManager", () => {
 		}
 	});
 
+	it("persists only patched economy switches and keeps inline stats independent of /usage", async () => {
+		const manager = SettingsManager.create(projectDir, agentDir);
+		const defaults = {
+			smartContext: false,
+			readCache: true,
+			adaptivePrompt: true,
+			smartOutput: true,
+			antiLoop: true,
+			smartThinking: false,
+			lazyTools: false,
+			smartMemory: true,
+			statistics: true,
+			autoVerify: false,
+			speed: true,
+			detailedStats: false,
+		};
+		expect(manager.getEconomySettings()).toEqual(defaults);
+		manager.setEconomySettings({ statistics: false, detailedStats: true });
+		expect(manager.getEconomySettings()).toEqual({ ...defaults, statistics: false, detailedStats: true });
+		manager.setEconomySettings({ speed: false });
+		await manager.flush();
+		const economy = { statistics: false, detailedStats: true, speed: false };
+		expect(JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf8")).economy).toEqual(economy);
+		expect(SettingsManager.create(projectDir, agentDir).getEconomySettings()).toEqual({ ...defaults, ...economy });
+	});
+
 	describe("preserves externally added settings", () => {
 		it("should preserve enabledModels when changing thinking level", async () => {
 			// Create initial settings file
@@ -652,6 +678,12 @@ describe("SettingsManager", () => {
 				"read",
 				"bash",
 				"edit",
+				"memory",
+				"skill_manage",
+				"web_search",
+				"web_fetch",
+				"ask_questions",
+				"ask_architect",
 				"codemode",
 			]);
 			expect(SettingsManager.inMemory({ defaultTools: ["read", "+grep", "+read"] }).getDefaultTools()).toEqual([
@@ -685,6 +717,12 @@ describe("SettingsManager", () => {
 				"bash",
 				"edit",
 				"write",
+				"memory",
+				"skill_manage",
+				"web_search",
+				"web_fetch",
+				"ask_questions",
+				"ask_architect",
 				"codemode",
 			]);
 		});

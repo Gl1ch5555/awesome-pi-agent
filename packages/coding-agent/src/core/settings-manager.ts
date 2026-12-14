@@ -8,6 +8,7 @@ import lockfile from "proper-lockfile";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
 import { normalizePath, resolvePath } from "../utils/paths.ts";
 import { stripBom } from "../utils/text.ts";
+import { ECONOMY_KEYS, type EconomySettings } from "./economy-settings.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 import type {
@@ -1711,6 +1712,26 @@ export class SettingsManager {
 		this.globalSettings.codemode ??= {};
 		this.globalSettings.codemode.enabled = enabled;
 		this.markModified("codemode", "enabled");
+		this.save();
+	}
+
+	getEconomySettings(): EconomySettings {
+		const settings = { ...SETTINGS_DEFAULTS.economy };
+		for (const key of ECONOMY_KEYS) {
+			const value = this.settings.economy?.[key];
+			if (typeof value === "boolean") settings[key] = value;
+		}
+		return settings;
+	}
+
+	setEconomySettings(patch: Partial<EconomySettings>): void {
+		for (const key of ECONOMY_KEYS) {
+			const value = patch[key];
+			if (typeof value !== "boolean") continue;
+			this.globalSettings.economy ??= {};
+			this.globalSettings.economy[key] = value;
+			this.markModified("economy", key);
+		}
 		this.save();
 	}
 

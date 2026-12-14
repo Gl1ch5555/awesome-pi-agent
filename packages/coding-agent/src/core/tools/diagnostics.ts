@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, join, relative } from "node:path";
 
+import { autoVerifyFile } from "./auto-verify.ts";
+
 const DEFAULT_DIAGNOSTICS_TIMEOUT_MS = 3000;
 const MAX_DIAGNOSTIC_LINES = 8;
 
@@ -128,6 +130,21 @@ export function scheduleAutoInstallChecker(
 			inFlightInstalls.delete(toolKey);
 		}
 	})();
+}
+
+export async function postMutationFeedback(
+	filePath: string,
+	cwd: string,
+	content: string,
+	options?: { diagnostics?: boolean; autoVerify?: () => boolean },
+): Promise<string | undefined> {
+	// Do not chain legacy project commands/installers into safe verification.
+	try {
+		if (options?.autoVerify?.()) return await autoVerifyFile(filePath, content);
+	} catch {
+		return "Auto-verification skipped: checker unavailable. Compare a normal and an error case against expected results.";
+	}
+	return options?.diagnostics === false ? undefined : collectPostEditDiagnostics(filePath, cwd);
 }
 
 function getIsolatedTsBin(): string {

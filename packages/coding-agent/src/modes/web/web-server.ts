@@ -499,10 +499,11 @@ export class PiWebServer {
 			name: s.name,
 			description: s.description,
 		}));
+		const { speed, details } = this.session.getEconomyUsage(false);
 		const commands = [
 			...BUILTIN_SLASH_COMMANDS.map((c) => ({
 				name: c.name,
-				description: c.description,
+				description: c.name === "usage" ? "Статистика сессии" : c.description,
 				argumentHint: c.argumentHint,
 				source: "builtin",
 			})),
@@ -528,6 +529,7 @@ export class PiWebServer {
 			messages: this.session.messages,
 			...(includeSessions ? { sessions } : {}),
 			skills: loadedSkills,
+			economyUsage: { speed, details },
 			commands,
 		};
 	}
@@ -593,6 +595,14 @@ export class PiWebServer {
 			const projectFiles = Array.isArray(body.projectFiles) ? body.projectFiles : [];
 			const skillNames = Array.isArray(body.skills) ? body.skills : [];
 
+			if (text === "/usage") {
+				const { report } = this.session.getEconomyUsage();
+				this.sendJson(res, 200, {
+					ok: true,
+					report: report || "Статистика отключена. Включите «Отчёт /usage» в настройках → Вид и общие.",
+				});
+				return;
+			}
 			if (text === "/new" && this.onNewSession) {
 				if (this.session.isStreaming) await this.session.abort().catch(() => {});
 				await this.onNewSession();
@@ -1129,6 +1139,7 @@ export class PiWebServer {
 				hasApiKey: Boolean(p.apiKey),
 			}));
 			this.sendJson(res, 200, {
+				economy: sm.getEconomySettings(),
 				theme: sm.getTheme() || "graphite",
 				availableThemes: getAvailableThemes(),
 				themeAccent: sm.getThemeAccent(),
@@ -1190,6 +1201,10 @@ export class PiWebServer {
 		if (req.method === "POST" && pathname === "/api/settings") {
 			const body = await this.readJsonBody(req);
 			const sm = this.session.settingsManager;
+			if (body.economy && typeof body.economy === "object" && !Array.isArray(body.economy)) {
+				// The manager filters unknown keys and non-boolean values.
+				sm.setEconomySettings(body.economy);
+			}
 			if (typeof body.theme === "string" && body.theme.trim()) {
 				sm.setTheme(body.theme.trim());
 			}

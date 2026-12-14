@@ -2,7 +2,7 @@ import { mkdir as fsMkdir, writeFile as fsWriteFile } from "fs/promises";
 import { dirname } from "path";
 import { type Static, Type } from "typebox";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
-import { collectPostEditDiagnostics } from "./diagnostics.ts";
+import { postMutationFeedback } from "./diagnostics.ts";
 import { withFileMutationQueue } from "./file-mutation-queue.ts";
 import { resolveToCwd } from "./path-utils.ts";
 import { writeRenderers } from "./renderers/write.ts";
@@ -41,6 +41,8 @@ export interface WriteToolOptions {
 	operations?: WriteOperations;
 	/** Run fast zero-token local diagnostics after write. Default: true */
 	diagnostics?: boolean;
+	/** Live opt-in to bounded, syntax-only verification for local files. */
+	autoVerify?: () => boolean;
 }
 
 export function createWriteToolDefinition(
@@ -84,10 +86,9 @@ export function createWriteToolDefinition(
 				await ops.writeFile(absolutePath, content);
 				throwIfAborted();
 
-				const diagNote =
-					options?.diagnostics !== false && !options?.operations
-						? await collectPostEditDiagnostics(absolutePath, ctx?.cwd || cwd)
-						: undefined;
+				const diagNote = options?.operations
+					? undefined
+					: await postMutationFeedback(absolutePath, ctx?.cwd || cwd, content, options);
 
 				return {
 					content: [

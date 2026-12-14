@@ -46,6 +46,7 @@ export const BUILTIN_SLASH_COMMANDS: ReadonlyArray<BuiltinSlashCommand> = [
 	{ name: "copy", description: "Copy last agent message to clipboard" },
 	{ name: "screenshot", description: "Attach the latest screenshot from device storage" },
 	{ name: "name", description: "Set session display name" },
+	{ name: "usage", description: "Show token breakdown, cache, speed and costs" },
 	{ name: "session", description: "Show session info and stats" },
 	{ name: "changelog", description: "Show changelog entries" },
 	{ name: "hotkeys", description: "Show all keyboard shortcuts" },

@@ -1,5 +1,8 @@
 # pi-awesome (awesome-pi-agent)
 
+**1.7 · Economy and usage.** In `/settings`, independently toggle smart context, duplicate read reduction, adaptive prompts, shell log summaries, loop warnings, adaptive reasoning, deferred tools, memory review filtering, `/usage`, extra file checks, speed and detailed response statistics. `tok/s` is output divided by full request time (including latency), not instantaneous decoding speed. `/usage` separates provider totals from approximate text sizes; architect and review counters cover only intervals with reporting enabled since opening the session. Disable speed, detailed stats and the report separately. No telemetry service is required.
+
+
 - **Repository:** https://github.com/Gl1ch5555/awesome-pi-agent
 - **Creator / Maintainer:** [Gl1ch5555](https://github.com/Gl1ch5555)
 - **Base:** Customized fork of [Pi](https://github.com/earendil-works/pi)

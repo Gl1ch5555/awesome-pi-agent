@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { extname, join, relative } from "node:path";
-import type { Model } from "@earendil-works/pi-ai";
+import type { Model, Usage } from "@earendil-works/pi-ai";
 import { getAgentDir } from "../config.ts";
 import { outlinePath } from "./code-outline.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
@@ -360,6 +360,7 @@ export async function callArchitectPlainText(
 	systemPrompt: string,
 	userPrompt: string,
 	signal?: AbortSignal,
+	onUsage?: (usage: Usage) => void,
 ): Promise<string> {
 	// Strictly plain-text request without any `tools` in context (compatible with Google AI Mode / text-only proxies).
 	const response = await modelRuntime.completeSimple(
@@ -380,6 +381,7 @@ export async function callArchitectPlainText(
 		},
 	);
 
+	if (response.usage) onUsage?.(response.usage);
 	if (response.stopReason === "error") {
 		throw new Error(response.errorMessage || "Architect model request failed");
 	}
@@ -410,6 +412,7 @@ export async function runArchitectPlan(options: {
 	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
 	signal?: AbortSignal;
+	onUsage?: (usage: Usage) => void;
 	onStage?: (stage: "scanning" | "requesting", modelId?: string) => void;
 }): Promise<{ planPath: string; planContent: string; preview: string; modelId: string }> {
 	const task = options.task.trim();
@@ -454,6 +457,7 @@ export async function runArchitectPlan(options: {
 		systemPrompt,
 		userPrompt,
 		options.signal,
+		options.onUsage,
 	);
 	const planContent = `${stripOuterMarkdownFence(rawPlan)}\n`;
 	const planPath = join(options.cwd, "PLAN.md");
@@ -481,6 +485,7 @@ export async function improvePromptWithArchitect(options: {
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
 	recentMessages?: ReadonlyArray<{ role?: string; content?: unknown }>;
 	signal?: AbortSignal;
+	onUsage?: (usage: Usage) => void;
 }): Promise<{ improved: boolean; text: string; modelId?: string; reason?: string }> {
 	const raw = options.userPrompt.trim();
 	if (!raw) return { improved: false, text: options.userPrompt, reason: "empty" };
@@ -531,6 +536,7 @@ export async function improvePromptWithArchitect(options: {
 		systemPrompt,
 		userMessage,
 		options.signal,
+		options.onUsage,
 	);
 	const MAX_IMPROVED_CHARS = 8000;
 	const improvedText =
@@ -553,6 +559,7 @@ export async function consultArchitect(options: {
 	modelRuntime: Pick<ModelRuntime, "getAvailableSnapshot" | "completeSimple">;
 	settingsManager: Pick<SettingsManager, "getArchitectSettings">;
 	signal?: AbortSignal;
+	onUsage?: (usage: Usage) => void;
 }): Promise<{ answer: string; modelId: string }> {
 	const question = options.question.trim();
 	if (!question) {
@@ -591,6 +598,7 @@ export async function consultArchitect(options: {
 		systemPrompt,
 		parts.join("\n\n"),
 		options.signal,
+		options.onUsage,
 	);
 
 	return {

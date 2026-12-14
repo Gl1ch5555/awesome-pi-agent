@@ -1,3 +1,5 @@
+import { embedWebEconomy } from "./web-economy.ts";
+
 export const PI_WEB_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <rect width="128" height="128" rx="30" fill="#111113"/>
   <rect x="4" y="4" width="120" height="120" rx="26" fill="none" stroke="rgba(255,255,255,0.10)" stroke-width="2"/>
@@ -995,5 +997,5 @@ const CONTEXT_FILES_BANNER_SNIPPET = `
 `;
 
 export function renderWebUiHtml(): string {
-	return WEB_UI_HTML.replace("</body>", () => `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}${CONTEXT_FILES_BANNER_SNIPPET}</body>`);
+	return embedWebEconomy(WEB_UI_HTML).replace("</body>", () => `${QUIZ_MODAL_SNIPPET}${UI_POLISH_AND_PROJECTS_SNIPPET}${CONTEXT_FILES_BANNER_SNIPPET}</body>`);
 }

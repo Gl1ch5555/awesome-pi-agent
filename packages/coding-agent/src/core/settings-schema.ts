@@ -1,4 +1,5 @@
 import { type Static, type TSchemaOptions, Type } from "typebox";
+import { ECONOMY_DESCRIPTIONS, type EconomySettings } from "./economy-settings.ts";
 import { ModelThinkingLevelSchema } from "./pi-ai-schemas.ts";
 import { SETTINGS_DEFAULTS } from "./settings-defaults.ts";
 
@@ -377,6 +378,25 @@ const CodemodeSettingsSchema = Type.Object({
 	),
 });
 
+function economySwitch(key: keyof EconomySettings) {
+	return Type.Optional(Type.Boolean({ description: ECONOMY_DESCRIPTIONS[key], default: SETTINGS_DEFAULTS.economy[key] }));
+}
+
+const EconomySettingsSchema = Type.Object({
+	smartContext: economySwitch("smartContext"),
+	readCache: economySwitch("readCache"),
+	adaptivePrompt: economySwitch("adaptivePrompt"),
+	smartOutput: economySwitch("smartOutput"),
+	antiLoop: economySwitch("antiLoop"),
+	smartThinking: economySwitch("smartThinking"),
+	lazyTools: economySwitch("lazyTools"),
+	smartMemory: economySwitch("smartMemory"),
+	statistics: economySwitch("statistics"),
+	autoVerify: economySwitch("autoVerify"),
+	speed: economySwitch("speed"),
+	detailedStats: economySwitch("detailedStats"),
+});
+
 const QuestionsSettingsSchema = Type.Object({
 	enabled: Type.Optional(
 		Type.Boolean({
@@ -659,6 +679,7 @@ export const SettingsSchema = Type.Object(
 		),
 		onboardingCompleted: Type.Optional(Type.Boolean({ default: SETTINGS_DEFAULTS.onboardingCompleted })),
 		codemode: Type.Optional(CodemodeSettingsSchema),
+		economy: Type.Optional(EconomySettingsSchema),
 		questions: Type.Optional(QuestionsSettingsSchema),
 		architect: Type.Optional(ArchitectSettingsSchema),
 		sessionDir: Type.Optional(

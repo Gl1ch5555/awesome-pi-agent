@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.7.0] - 2026-12-14
+
+### Added
+- Independent economy controls in terminal and web settings: context and read reduction, adaptive prompting, shell summaries, anti-loop hints, smart thinking, lazy tools, selective memory reviews and additional file checks.
+- `/usage`, optional per-response throughput (including request latency) and detailed response counters. Text-size estimates are not billed token counts.
+
+### Fixed
+- Deduplicate Code Mode guidance, label only exposed tools and avoid synthetic hash anchors after a trailing newline.
+
 ## [1.6.11] - 2026-12-06
 
 ### Added

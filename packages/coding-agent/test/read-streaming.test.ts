@@ -130,6 +130,26 @@ function readWith(ops: ReadOperations, offset: number | undefined, limit: number
 	);
 }
 
+it("hashes real blank lines but not the newline at EOF", async () => {
+	const bytes = Buffer.from("one\n\ntwo\n");
+	for (const operations of [streamingOps(bytes, 1), { access: async () => {}, readFile: async () => bytes }]) {
+		const tool = createReadToolDefinition(process.cwd(), { operations, hashline: true });
+		for (const limit of [undefined, 2, 3]) {
+			const result = await tool.execute(
+				"call",
+				{ path: FILE_PATH, limit },
+				undefined,
+				undefined,
+				undefined as never,
+			);
+			const part = result.content[0];
+			if (part.type !== "text") throw new Error("Expected text");
+			expect(part.text.match(/^\d+#/gm)).toHaveLength(limit ?? 3);
+			expect(part.text).not.toContain("offset=4");
+		}
+	}
+});
+
 function lines(count: number, make: (i: number) => string): string {
 	return Array.from({ length: count }, (_, i) => make(i)).join("\n");
 }

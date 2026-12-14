@@ -4,6 +4,7 @@
 
 import { getSystemMessageText } from "@earendil-works/pi-ai";
 import { getDocsPath, getExamplesPath, getReadmePath } from "../config.ts";
+import { CODEMODE_GUIDANCE } from "./codemode-guidance.ts";
 import { formatSkillsForPrompt, type Skill } from "./skills.ts";
 
 export interface BuildSystemPromptOptions {
@@ -115,7 +116,7 @@ function buildRules(
 		} else if (hasPowerShell) {
 			addRule("Use PowerShell for file operations like listing, searching, and finding files");
 		} else {
-			addRule("Use bash for file operations like ls, rg, find");
+			addRule("Use bash for file operations like listing and searching");
 		}
 	}
 
@@ -123,14 +124,16 @@ function buildRules(
 		for (const rule of toolGuidelines[name] ?? []) addRule(rule);
 	}
 	if (selectedTools.includes("codemode")) {
-		addRule(
-			"PREFER `codemode` BY DEFAULT whenever a task needs 2+ read, grep, find, ls, web, or bash/powershell steps, output filtering, or multi-step logic: batch them in a single `codemode` script (`Promise.allSettled` / `outline()`). When exploring a directory or inspecting unfamiliar files (>30 lines), call `await outline(path)` inside `codemode` FIRST to map symbols and line numbers before reading slices. Reserve direct `read`/`grep`/`find`/`bash` for a single isolated lookup, and use direct `edit`/`write` for large file writes so scripts stay under ~80 lines.",
-		);
+		addRule(CODEMODE_GUIDANCE);
+		const direct = ["edit", "write"].filter((name) => selectedTools.includes(name));
+		if (direct.length) addRule(`Use direct ${direct.join("/")} for large file changes.`);
 	}
-	const labeledTools = ["bash", "powershell", "codemode", "grep", "find", "ls", "web_search", "web_fetch"];
-	if (selectedTools.some((name) => labeledTools.includes(name))) {
+	const labeledTools = ["bash", "powershell", "codemode", "grep", "find", "ls", "web_search", "web_fetch"].filter(
+		(name) => selectedTools.includes(name),
+	);
+	if (labeledTools.length) {
 		addRule(
-			"ALWAYS pass a concise human-readable `label` (3-7 words in the user's language, e.g. 'Find large files on C:' or 'Ищу крупные файлы на диске C') as the FIRST argument of bash, powershell, codemode, grep, find, ls, web_search, and web_fetch — including on every follow-up call. The UI hides raw commands behind this label; it is stripped from conversation history.",
+			`ALWAYS pass \`label\` first (3-7 words in the user's language) on every call to: ${labeledTools.join(", ")}.`,
 		);
 	}
 	for (const rule of promptGuidelines) addRule(rule);
